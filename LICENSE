@@ -19,10 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
----
-
-Third-Party Notices:
-- nlohmann/json (external/json): MIT License — Copyright (c) Niels Lohmann.
-- TeamSpeak 3 Client Plugin SDK (referenced via submodule / CMake FetchContent from
-  https://github.com/teamspeak/ts3client-pluginsdk): Copyright (c) TeamSpeak Systems GmbH.
