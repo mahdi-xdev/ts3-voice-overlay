@@ -1,0 +1,182 @@
+#include "core/StateStore.h"
+#include "core/UserState.h"
+#include "overlay/OverlayLayout.h"
+
+#include <cstdlib>
+#include <iostream>
+#include <string>
+
+#define CHECK(expr) do { \
+    if (!(expr)) { \
+        std::cerr << "FAIL at line " << __LINE__ << ": " #expr << "\n"; \
+        std::exit(1); \
+    } \
+} while (0)
+
+int main() {
+    using namespace ts3vo;
+
+    StateStore store;
+    int notifyCount = 0;
+    store.SetNotifyCallback([&]() { ++notifyCount; });
+
+    // Multi-server isolation: handler 1 and handler 2 must never mix members.
+    MemberState self1{ 10, "Alice Smith", "", 0, false, false, false, TriState::False, TriState::False, TriState::False };
+    MemberState bob1{ 11, "Bob", "", 0, false, false, false, TriState::True, TriState::Unknown, TriState::False };
+    store.SetConnectionEstablished(1, "Server Alpha", 10, 100, "Lobby", { self1, bob1 });
+
+    MemberState self2{ 20, "Alice Tab2", "", 0, false, false, false, TriState::False, TriState::False, TriState::False };
+    MemberState eve2{ 21, "Eve", "", 0, false, false, false, TriState::False, TriState::True, TriState::False };
+    store.SetConnectionEstablished(2, "Server Beta", 20, 200, "Squad", { self2, eve2 });
+
+    store.SetCurrentTabHandler(1);
+    auto snap1 = store.GetSnapshot();
+    CHECK(snap1.connected);
+    CHECK(snap1.inChannel);
+    CHECK(snap1.activeHandlerId == 1);
+    CHECK(snap1.members.size() == 2);
+    CHECK(snap1.connections.size() == 2);
+    CHECK(snap1.members[0].isSelf == true);
+    CHECK(snap1.members[1].inputMuted == TriState::True);
+    CHECK(snap1.members[1].outputMuted == TriState::Unknown);
+
+    // Switch tab to handler 2 -> strictly shows handler 2 members only.
+    store.SetCurrentTabHandler(2);
+    auto snap2 = store.GetSnapshot();
+    CHECK(snap2.activeHandlerId == 2);
+    CHECK(snap2.channelName == "Squad");
+    CHECK(snap2.members.size() == 2);
+    CHECK(snap2.members[1].nickname == "Eve");
+
+    // STATUS_TALKING_WHILE_DISABLED must be ignored for remote users!
+    store.UpdateMemberTalkStatus(2, 21, false, true);
+    snap2 = store.GetSnapshot();
+    CHECK(snap2.members[1].talkingWhileDisabled == false);
+    CHECK(snap2.members[1].isSpeaking == false);
+
+    // Allowed for local self client.
+    store.UpdateMemberTalkStatus(2, 20, false, true);
+    snap2 = store.GetSnapshot();
+    CHECK(snap2.members[0].talkingWhileDisabled == true);
+    CHECK(snap2.hasSpeakingMember == true);
+
+    // Speaking sorting preserves relative order inside speaking / non-speaking groups.
+    store.SetCurrentTabHandler(1);
+    MemberState charlie{ 12, "Charlie", "", 0, false, false, false, TriState::False, TriState::False, TriState::False };
+    store.UpsertChannelMember(1, charlie);
+    store.UpdateMemberTalkStatus(1, 12, true, false);
+    snap1 = store.GetSnapshot();
+    CHECK(snap1.members.size() == 3);
+    CHECK(snap1.members[0].clientId == 12); // Charlie speaking -> first
+    CHECK(snap1.members[1].clientId == 10); // Alice preserved order
+    CHECK(snap1.members[2].clientId == 11); // Bob preserved order
+
+    // Same-channel refresh preserves joinOrder of existing members even if SDK returns reverse order.
+    store.UpdateMemberTalkStatus(1, 12, false, false);
+    store.SetChannelSnapshot(1, 100, "Lobby", { charlie, bob1, self1 });
+    snap1 = store.GetSnapshot();
+    CHECK(snap1.members.size() == 3);
+    CHECK(snap1.members[0].clientId == 10); // Alice still first
+    CHECK(snap1.members[1].clientId == 11); // Bob still second
+    CHECK(snap1.members[2].clientId == 12); // Charlie still third
+
+    // Channel switch clears stale speaking state.
+    store.UpdateMemberTalkStatus(1, 10, true, false);
+    store.SetChannelSnapshot(1, 101, "Match Room", { self1 });
+    snap1 = store.GetSnapshot();
+    CHECK(snap1.channelId == 101);
+    CHECK(snap1.members.size() == 1);
+    CHECK(!snap1.hasSpeakingMember);
+
+    // Disconnect handler 1 -> falls back deterministically to connected handler 2.
+    store.SetConnectionDisconnected(1);
+    snap1 = store.GetSnapshot();
+    CHECK(snap1.connected);
+    CHECK(snap1.activeHandlerId == 2);
+
+    // Regression: Active tab with higher handlerId (3) disconnects while background tab (2) stays connected,
+    // then reconnects in tab 3 without tab switch -> activeHandlerId must return to 3!
+    store.SetConnectionEstablished(3, "Server Gamma", 30, 300, "Main", { MemberState{ 30, "Self3" } });
+    store.SetCurrentTabHandler(3);
+    CHECK(store.GetSnapshot().activeHandlerId == 3);
+    store.SetConnectionDisconnected(3);
+    CHECK(store.GetSnapshot().activeHandlerId == 2); // falls back to background tab 2 while 3 is offline
+    // Late SetChannelSnapshot on disconnected handler 3 must be ignored (no zombie connection).
+    store.SetChannelSnapshot(3, 300, "Zombie", { MemberState{ 30, "Self3" } });
+    CHECK(store.GetSnapshot().activeHandlerId == 2);
+    // Reconnect in tab 3 -> immediately becomes active again!
+    store.SetConnectionEstablished(3, "Server Gamma", 30, 300, "Main", { MemberState{ 30, "Self3" } });
+    CHECK(store.GetSnapshot().activeHandlerId == 3);
+
+    store.SetConnectionDisconnected(2);
+    store.SetConnectionDisconnected(3);
+    snap1 = store.GetSnapshot();
+    CHECK(!snap1.connected);
+    CHECK(snap1.members.empty());
+
+    // Regression: OverlayLayout prevents vertical clipping in compact mode with large font size.
+    Settings bigFont = Settings::Defaults();
+    bigFont.compactMode = true;
+    bigFont.fontSizePt = 18;
+    OverlaySnapshot layoutSnap;
+    layoutSnap.connected = true;
+    layoutSnap.inChannel = true;
+    layoutSnap.members = { self1 };
+    const auto computed = ComputeOverlayLayout(layoutSnap, bigFont, 96, false);
+    CHECK(computed.rows.size() == 1);
+    CHECK(computed.rows[0].rowRect.Height() >= 27.0f);
+
+    // Responsive auto-width: short name produces tight frame, long name expands up to max width cap,
+    // and speaking state NEVER causes horizontal width jitter.
+    Settings respSettings = Settings::Defaults();
+    OverlaySnapshot shortSnap;
+    shortSnap.connected = true;
+    shortSnap.inChannel = true;
+    shortSnap.members = { MemberState{ 1, "Ali", "", 1, true, false, false, TriState::False, TriState::False, TriState::False } };
+    const auto shortIdleLayout = ComputeOverlayLayout(shortSnap, respSettings, 96, false);
+    CHECK(shortIdleLayout.width <= 115.0f);
+    CHECK(shortIdleLayout.height <= 42.0f);
+
+    shortSnap.members[0].isSpeaking = true;
+    const auto shortSpeakLayout = ComputeOverlayLayout(shortSnap, respSettings, 96, false);
+    CHECK(shortSpeakLayout.width == shortIdleLayout.width); // Zero width jitter while speaking!
+
+    OverlaySnapshot longSnap = shortSnap;
+    longSnap.members[0].nickname = "Commander_Shepard_With_A_Very_Long_Nickname";
+    const auto longLayout = ComputeOverlayLayout(longSnap, respSettings, 96, false);
+    CHECK(longLayout.width > shortIdleLayout.width);
+    CHECK(longLayout.width <= static_cast<float>(respSettings.widthPx));
+
+    // Responsive auto-height: scales from 1 up to 10 members maximum, capping 13 members at 10 + overflow.
+    OverlaySnapshot manySnap;
+    manySnap.connected = true;
+    manySnap.inChannel = true;
+    for (std::uint16_t i = 1; i <= 10; ++i) {
+        manySnap.members.push_back(MemberState{ i, "Player" + std::to_string(i), "", i, (i == 1), false, false,
+                                                TriState::False, TriState::False, TriState::False });
+    }
+    const auto tenLayout = ComputeOverlayLayout(manySnap, respSettings, 96, false);
+    CHECK(tenLayout.rows.size() == 10);
+    CHECK(tenLayout.hiddenOverflowCount == 0);
+    CHECK(!tenLayout.showFooter);
+    CHECK(tenLayout.height > shortIdleLayout.height);
+
+    for (std::uint16_t i = 11; i <= 13; ++i) {
+        manySnap.members.push_back(MemberState{ i, "Player" + std::to_string(i), "", i, false, false, false,
+                                                TriState::False, TriState::False, TriState::False });
+    }
+    const auto thirteenLayout = ComputeOverlayLayout(manySnap, respSettings, 96, false);
+    CHECK(thirteenLayout.rows.size() == 10); // Strictly capped at 10!
+    CHECK(thirteenLayout.hiddenOverflowCount == 3);
+    CHECK(thirteenLayout.showFooter); // Shows "+3 more" indicator
+
+    // Initials & deterministic fallback colors
+    CHECK(BuildInitials("Alice Smith") == L"AS");
+    CHECK(BuildInitials("  solo ") == L"S");
+    CHECK(BuildInitials("") == L"?");
+    CHECK(PickAvatarFallbackColor("Bob", 11) == PickAvatarFallbackColor("Bob", 11));
+    CHECK(notifyCount > 0);
+
+    std::cout << "StateModelTests passed.\n";
+    return 0;
+}

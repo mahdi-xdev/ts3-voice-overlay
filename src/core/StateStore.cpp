@@ -1,0 +1,321 @@
+#include "core/StateStore.h"
+
+namespace ts3vo {
+
+void StateStore::SetNotifyCallback(NotifyCallback callback) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    notifyCallback_ = std::move(callback);
+}
+
+void StateStore::SetSortSpeakingFirst(bool enabled) {
+    NotifyCallback cb;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (sortSpeakingFirst_ == enabled) {
+            return;
+        }
+        sortSpeakingFirst_ = enabled;
+        RebuildSnapshotLocked();
+        cb = notifyCallback_;
+    }
+    FireNotify(cb);
+}
+
+void StateStore::SetCurrentTabHandler(std::uint64_t handlerId) {
+    NotifyCallback cb;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        manager_.SetCurrentTabHandler(handlerId);
+        RebuildSnapshotLocked();
+        cb = notifyCallback_;
+    }
+    FireNotify(cb);
+}
+
+void StateStore::SetPinnedHandler(std::uint64_t handlerId) {
+    NotifyCallback cb;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        manager_.SetPinnedHandler(handlerId);
+        RebuildSnapshotLocked();
+        cb = notifyCallback_;
+    }
+    FireNotify(cb);
+}
+
+void StateStore::SetConnectionEstablished(std::uint64_t handlerId,
+                                          const std::string& serverName,
+                                          std::uint16_t localClientId,
+                                          std::uint64_t channelId,
+                                          const std::string& channelName,
+                                          const std::vector<MemberState>& members) {
+    NotifyCallback cb;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        auto& conn         = manager_.GetOrCreate(handlerId);
+        conn.connected     = true;
+        conn.serverName    = serverName;
+        conn.localClientId = localClientId;
+        conn.channelId     = channelId;
+        conn.channelName   = channelName;
+        conn.members.Clear();
+        for (const auto& m : members) {
+            MemberState copy = m;
+            copy.isSelf = (copy.clientId == localClientId);
+            conn.members.UpsertMember(copy);
+        }
+        RebuildSnapshotLocked();
+        cb = notifyCallback_;
+    }
+    FireNotify(cb);
+}
+
+void StateStore::SetConnectionDisconnected(std::uint64_t handlerId) {
+    NotifyCallback cb;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        manager_.Remove(handlerId);
+        RebuildSnapshotLocked();
+        cb = notifyCallback_;
+    }
+    FireNotify(cb);
+}
+
+void StateStore::SetServerName(std::uint64_t handlerId, const std::string& serverName) {
+    NotifyCallback cb;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        auto* conn = manager_.Find(handlerId);
+        if (!conn || conn->serverName == serverName) {
+            return;
+        }
+        conn->serverName = serverName;
+        RebuildSnapshotLocked();
+        cb = notifyCallback_;
+    }
+    FireNotify(cb);
+}
+
+void StateStore::SetChannelSnapshot(std::uint64_t handlerId,
+                                    std::uint64_t channelId,
+                                    const std::string& channelName,
+                                    const std::vector<MemberState>& members) {
+    NotifyCallback cb;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        auto* conn = manager_.Find(handlerId);
+        if (!conn || !conn->connected) {
+            return;
+        }
+        const bool sameChannel = (conn->channelId == channelId && channelId != 0);
+        conn->channelId   = channelId;
+        conn->channelName = channelName;
+
+        if (!sameChannel) {
+            conn->members.Clear();
+            for (const auto& m : members) {
+                MemberState copy = m;
+                copy.isSelf = (copy.clientId == conn->localClientId);
+                conn->members.UpsertMember(copy);
+            }
+        } else {
+            // Same channel refresh (e.g. subscription event): preserve joinOrder for still-present members.
+            ChannelMemberManager refreshed;
+            for (const auto& m : members) {
+                MemberState copy = m;
+                copy.isSelf = (copy.clientId == conn->localClientId);
+                if (const auto* prev = conn->members.Find(copy.clientId)) {
+                    copy.joinOrder = prev->joinOrder;
+                }
+                refreshed.UpsertMember(copy);
+            }
+            conn->members = std::move(refreshed);
+        }
+        RebuildSnapshotLocked();
+        cb = notifyCallback_;
+    }
+    FireNotify(cb);
+}
+
+void StateStore::SetChannelName(std::uint64_t handlerId, std::uint64_t channelId, const std::string& channelName) {
+    NotifyCallback cb;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        auto* conn = manager_.Find(handlerId);
+        if (!conn || conn->channelId != channelId || conn->channelName == channelName) {
+            return;
+        }
+        conn->channelName = channelName;
+        RebuildSnapshotLocked();
+        cb = notifyCallback_;
+    }
+    FireNotify(cb);
+}
+
+void StateStore::UpsertChannelMember(std::uint64_t handlerId, const MemberState& member) {
+    NotifyCallback cb;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        auto* conn = manager_.Find(handlerId);
+        if (!conn || !conn->connected || conn->channelId == 0) {
+            return;
+        }
+        MemberState copy = member;
+        copy.isSelf = (copy.clientId == conn->localClientId);
+        conn->members.UpsertMember(copy);
+        RebuildSnapshotLocked();
+        cb = notifyCallback_;
+    }
+    FireNotify(cb);
+}
+
+void StateStore::RemoveChannelMember(std::uint64_t handlerId, std::uint16_t clientId) {
+    NotifyCallback cb;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        auto* conn = manager_.Find(handlerId);
+        if (!conn || !conn->members.RemoveMember(clientId)) {
+            return;
+        }
+        RebuildSnapshotLocked();
+        cb = notifyCallback_;
+    }
+    FireNotify(cb);
+}
+
+void StateStore::UpdateMemberNickname(std::uint64_t handlerId, std::uint16_t clientId, const std::string& nickname) {
+    NotifyCallback cb;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        auto* conn = manager_.Find(handlerId);
+        if (!conn || !conn->members.UpdateNickname(clientId, nickname)) {
+            return;
+        }
+        RebuildSnapshotLocked();
+        cb = notifyCallback_;
+    }
+    FireNotify(cb);
+}
+
+void StateStore::UpdateMemberMutes(std::uint64_t handlerId,
+                                   std::uint16_t clientId,
+                                   TriState inputMuted,
+                                   TriState outputMuted,
+                                   TriState outputOnlyMuted) {
+    NotifyCallback cb;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        auto* conn = manager_.Find(handlerId);
+        if (!conn || !conn->members.UpdateMuteStates(clientId, inputMuted, outputMuted, outputOnlyMuted)) {
+            return;
+        }
+        RebuildSnapshotLocked();
+        cb = notifyCallback_;
+    }
+    FireNotify(cb);
+}
+
+void StateStore::UpdateMemberTalkStatus(std::uint64_t handlerId,
+                                        std::uint16_t clientId,
+                                        bool isSpeaking,
+                                        bool talkingWhileDisabled) {
+    NotifyCallback cb;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        auto* conn = manager_.Find(handlerId);
+        if (!conn) {
+            return;
+        }
+        const bool isSelf = (clientId == conn->localClientId);
+        if (!conn->members.UpdateTalkStatus(clientId, isSelf, isSpeaking, talkingWhileDisabled)) {
+            return;
+        }
+        RebuildSnapshotLocked();
+        cb = notifyCallback_;
+    }
+    FireNotify(cb);
+}
+
+void StateStore::UpdateMemberAvatar(std::uint64_t handlerId, std::uint16_t clientId, const std::string& avatarPath) {
+    NotifyCallback cb;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        auto* conn = manager_.Find(handlerId);
+        if (!conn || !conn->members.UpdateAvatarPath(clientId, avatarPath)) {
+            return;
+        }
+        RebuildSnapshotLocked();
+        cb = notifyCallback_;
+    }
+    FireNotify(cb);
+}
+
+void StateStore::ClearAll() {
+    NotifyCallback cb;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        manager_.ClearAll();
+        RebuildSnapshotLocked();
+        cb = notifyCallback_;
+    }
+    FireNotify(cb);
+}
+
+bool StateStore::IsMemberInCurrentChannel(std::uint64_t handlerId, std::uint16_t clientId) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto* conn = manager_.Find(handlerId);
+    return conn && conn->connected && conn->members.Contains(clientId);
+}
+
+bool StateStore::GetConnectionContext(std::uint64_t handlerId,
+                                      std::uint16_t& outLocalClientId,
+                                      std::uint64_t& outChannelId) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto* conn = manager_.Find(handlerId);
+    if (!conn || !conn->connected) {
+        outLocalClientId = 0;
+        outChannelId     = 0;
+        return false;
+    }
+    outLocalClientId = conn->localClientId;
+    outChannelId     = conn->channelId;
+    return true;
+}
+
+OverlaySnapshot StateStore::GetSnapshot() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return snapshot_;
+}
+
+void StateStore::RebuildSnapshotLocked() {
+    OverlaySnapshot next;
+    next.generation      = snapshot_.generation + 1;
+    next.activeHandlerId = manager_.SelectActiveHandler();
+    next.connections     = manager_.ListConnections();
+
+    if (const auto* conn = manager_.Find(next.activeHandlerId); conn && conn->connected) {
+        next.connected     = true;
+        next.inChannel     = (conn->channelId != 0);
+        next.serverName    = conn->serverName;
+        next.channelId     = conn->channelId;
+        next.channelName   = conn->channelName;
+        next.localClientId = conn->localClientId;
+        next.members       = SortChannelMembers(conn->members.Snapshot(), sortSpeakingFirst_);
+        for (const auto& m : next.members) {
+            if (m.isSpeaking || m.talkingWhileDisabled) {
+                next.hasSpeakingMember = true;
+                break;
+            }
+        }
+    }
+
+    snapshot_ = std::move(next);
+}
+
+void StateStore::FireNotify(const NotifyCallback& cb) {
+    if (cb) {
+        cb();
+    }
+}
+
+} // namespace ts3vo

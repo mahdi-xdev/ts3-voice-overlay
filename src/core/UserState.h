@@ -1,0 +1,54 @@
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace ts3vo {
+
+enum class TriState : std::uint8_t {
+    Unknown = 0,
+    False   = 1,
+    True    = 2
+};
+
+struct MemberState {
+    std::uint16_t clientId             = 0;
+    std::string   nickname;
+    std::string   avatarPath;            // UTF-8 local cache path; empty if none/not downloaded
+    std::uint64_t joinOrder            = 0;
+    bool          isSelf               = false;
+    bool          isSpeaking           = false;
+    bool          talkingWhileDisabled = false; // Valid ONLY when isSelf == true
+    TriState      inputMuted           = TriState::Unknown; // CLIENT_INPUT_MUTED
+    TriState      outputMuted          = TriState::Unknown; // CLIENT_OUTPUT_MUTED (implies mic muted)
+    TriState      outputOnlyMuted      = TriState::Unknown; // CLIENT_OUTPUTONLY_MUTED (mic may stay active)
+};
+
+struct ConnectionOption {
+    std::uint64_t handlerId  = 0;
+    std::string   serverName;
+    bool          connected  = false;
+};
+
+struct OverlaySnapshot {
+    std::uint64_t                 generation             = 0;
+    std::uint64_t                 activeHandlerId        = 0;
+    bool                          connected              = false;
+    bool                          inChannel              = false;
+    std::string                   serverName;
+    std::uint64_t                 channelId              = 0;
+    std::string                   channelName;
+    std::uint16_t                 localClientId          = 0;
+    std::vector<MemberState>      members;
+    std::vector<ConnectionOption> connections;
+    bool                          hasSpeakingMember      = false;
+};
+
+std::vector<MemberState> SortChannelMembers(std::vector<MemberState> members, bool sortSpeakingFirst);
+
+// Deterministic color index for fallback initials circle based on nickname/clientId
+std::uint32_t PickAvatarFallbackColor(const std::string& nickname, std::uint16_t clientId);
+std::wstring BuildInitials(const std::string& nickname);
+
+} // namespace ts3vo
