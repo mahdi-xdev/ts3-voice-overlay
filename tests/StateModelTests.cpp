@@ -170,6 +170,25 @@ int main() {
     CHECK(thirteenLayout.hiddenOverflowCount == 3);
     CHECK(thirteenLayout.showFooter); // Shows "+3 more" indicator
 
+    // Super-compact mode: hides avatars (uses small status dot), shrinks geometry even tighter,
+    // hides dividers outside Edit Mode, and preserves a draggable Edit Mode bar.
+    Settings superSettings = Settings::Defaults();
+    superSettings.superCompactMode = true;
+    superSettings.showAvatars = true; // Must be overridden by superCompactMode
+    superSettings.showChannelName = true;
+    superSettings.showMemberCount = true;
+    const auto shortSuperLayout = ComputeOverlayLayout(shortSnap, superSettings, 96, false);
+    CHECK(shortSuperLayout.width < shortIdleLayout.width);
+    CHECK(shortSuperLayout.height <= 42.0f);
+    CHECK(shortSuperLayout.rows.size() == 1);
+    CHECK(shortSuperLayout.rows[0].avatarRect.Width() <= 6.5f);
+    CHECK(!shortSuperLayout.showHeaderDivider);
+    CHECK(!shortSuperLayout.showFooterDivider);
+
+    const auto editSuperLayout = ComputeOverlayLayout(shortSnap, superSettings, 96, true);
+    CHECK(editSuperLayout.showHeaderBar);
+    CHECK(editSuperLayout.width >= 146.0f);
+
     // Initials & deterministic fallback colors
     CHECK(BuildInitials("Alice Smith") == L"AS");
     CHECK(BuildInitials("  solo ") == L"S");

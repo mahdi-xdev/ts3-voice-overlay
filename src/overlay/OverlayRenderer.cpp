@@ -439,7 +439,9 @@ void OverlayRenderer::DrawEllipsizedText(ID2D1RenderTarget* rt,
                                          const std::wstring& text,
                                          IDWriteTextFormat* format,
                                          const RectF& rect,
-                                         ID2D1Brush* brush) {
+                                         ID2D1Brush* brush,
+                                         bool withShadow,
+                                         float shadowScale) {
     const float w = (std::max)(1.0f, rect.Width());
     const float h = (std::max)(1.0f, rect.Height());
 
@@ -454,6 +456,14 @@ void OverlayRenderer::DrawEllipsizedText(ID2D1RenderTarget* rt,
         DWRITE_TRIMMING trimming{};
         trimming.granularity = DWRITE_TRIMMING_GRANULARITY_CHARACTER;
         textLayout->SetTrimming(&trimming, ellipsis.Get());
+    }
+
+    if (withShadow) {
+        Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> shadowBrush;
+        if (SUCCEEDED(rt->CreateSolidColorBrush(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.88f), shadowBrush.GetAddressOf())) && shadowBrush) {
+            const float off = (std::max)(1.0f, 1.1f * shadowScale);
+            rt->DrawTextLayout(D2D1::Point2F(rect.left + off, rect.top + off), textLayout.Get(), shadowBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        }
     }
 
     rt->DrawTextLayout(D2D1::Point2F(rect.left, rect.top), textLayout.Get(), brush, D2D1_DRAW_TEXT_OPTIONS_CLIP);
@@ -666,7 +676,11 @@ bool OverlayRenderer::Render(HWND hwnd,
         renderTarget_->BeginDraw();
     renderTarget_->Clear(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.0f));
 
-    // Rounded translucent card background
+    const bool superCompact = settings.superCompactMode;
+    const bool showAvatars  = settings.showAvatars && !superCompact;
+    const bool drawCard     = !superCompact || editMode;
+
+    // Rounded translucent card background (omitted entirely in Super Compact mode outside Edit Mode)
     const float halfBorder = layout.borderThickness * 0.5f;
     const D2D1_ROUNDED_RECT cardRect = D2D1::RoundedRect(
         D2D1::RectF(halfBorder, halfBorder, layout.width - halfBorder, layout.height - halfBorder),
@@ -677,15 +691,22 @@ bool OverlayRenderer::Render(HWND hwnd,
         renderTarget_->EndDraw();
         return false;
     }
-    renderTarget_->FillRoundedRectangle(cardRect, brush.Get());
+    if (drawCard) {
+        if (superCompact && editMode) {
+            // Faint drag/resize hitbox backdrop while editing Super Compact mode
+            brush->SetColor(D2D1::ColorF(palette.bg.r, palette.bg.g, palette.bg.b, 0.45f));
+        } else {
+            brush->SetColor(palette.bg);
+        }
+        renderTarget_->FillRoundedRectangle(cardRect, brush.Get());
 
-    // Subtle border (highlighted in Edit Mode so the user immediately sees click-through is off)
-    if (editMode) {
-        brush->SetColor(D2D1::ColorF(palette.accent.r, palette.accent.g, palette.accent.b, 0.85f));
-        renderTarget_->DrawRoundedRectangle(cardRect, brush.Get(), layout.borderThickness * 1.5f);
-    } else {
-        brush->SetColor(palette.border);
-        renderTarget_->DrawRoundedRectangle(cardRect, brush.Get(), layout.borderThickness);
+        if (editMode) {
+            brush->SetColor(D2D1::ColorF(palette.accent.r, palette.accent.g, palette.accent.b, 0.85f));
+            renderTarget_->DrawRoundedRectangle(cardRect, brush.Get(), layout.borderThickness * 1.5f);
+        } else {
+            brush->SetColor(palette.border);
+            renderTarget_->DrawRoundedRectangle(cardRect, brush.Get(), layout.borderThickness);
+        }
     }
 
         // Edit Mode control bar (omitted completely during normal gameplay)
@@ -721,7 +742,7 @@ bool OverlayRenderer::Render(HWND hwnd,
                 line += utf8::ToWide(snapshot.channelName);
             }
             brush->SetColor(palette.textMuted);
-            DrawEllipsizedText(renderTarget_.Get(), line, subtitleFormat_.Get(), layout.channelRect, brush.Get());
+            DrawEllipsizedText(renderTarget_.Get(), line, subtitleFormat_.Get(), layout.channelRect, brush.Get(), superCompact, s);
         }
 
         if (layout.showHeaderDivider) {
@@ -745,6 +766,10 @@ bool OverlayRenderer::Render(HWND hwnd,
             const float dotR = 3.0f * s;
             const float dotX = layout.emptyStateRect.left + dotR;
             const float dotY = (layout.emptyStateRect.top + layout.emptyStateRect.bottom) * 0.5f;
+            if (superCompact) {
+                brush->SetColor(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.72f));
+                renderTarget_->FillEllipse(D2D1::Ellipse(D2D1::Point2F(dotX, dotY), dotR + 1.0f * s, dotR + 1.0f * s), brush.Get());
+            }
             brush->SetColor(D2D1::ColorF(palette.textMuted.r, palette.textMuted.g, palette.textMuted.b, 0.55f));
             renderTarget_->FillEllipse(D2D1::Ellipse(D2D1::Point2F(dotX, dotY), dotR, dotR), brush.Get());
 
@@ -755,7 +780,7 @@ bool OverlayRenderer::Render(HWND hwnd,
                 layout.emptyStateRect.bottom
             };
             brush->SetColor(palette.textMuted);
-            DrawEllipsizedText(renderTarget_.Get(), emptyMsg, subtitleFormat_.Get(), msgBox, brush.Get());
+            DrawEllipsizedText(renderTarget_.Get(), emptyMsg, subtitleFormat_.Get(), msgBox, brush.Get(), superCompact, s);
         } else {
             for (const auto& row : layout.rows) {
                 const auto& member = snapshot.members[row.memberIndex];
@@ -765,13 +790,15 @@ bool OverlayRenderer::Render(HWND hwnd,
                                          member.outputMuted == TriState::True ||
                                          member.outputOnlyMuted == TriState::True);
 
-                // Subtle Discord-style row pill highlight when speaking
-                if (highlightSpeak) {
-                    brush->SetColor(D2D1::ColorF(palette.accent.r, palette.accent.g, palette.accent.b, 0.14f + 0.07f * pulseNorm));
-                    renderTarget_->FillRoundedRectangle(D2D1::RoundedRect(ToD2DRect(row.rowRect), 5.0f * s, 5.0f * s), brush.Get());
-                } else if (highlightSelfDisabled) {
-                    brush->SetColor(D2D1::ColorF(palette.talkingDisabled.r, palette.talkingDisabled.g, palette.talkingDisabled.b, 0.13f));
-                    renderTarget_->FillRoundedRectangle(D2D1::RoundedRect(ToD2DRect(row.rowRect), 5.0f * s, 5.0f * s), brush.Get());
+                // Subtle Discord-style row pill highlight when speaking (disabled in Super Compact mode)
+                if (!superCompact) {
+                    if (highlightSpeak) {
+                        brush->SetColor(D2D1::ColorF(palette.accent.r, palette.accent.g, palette.accent.b, 0.14f + 0.07f * pulseNorm));
+                        renderTarget_->FillRoundedRectangle(D2D1::RoundedRect(ToD2DRect(row.rowRect), 5.0f * s, 5.0f * s), brush.Get());
+                    } else if (highlightSelfDisabled) {
+                        brush->SetColor(D2D1::ColorF(palette.talkingDisabled.r, palette.talkingDisabled.g, palette.talkingDisabled.b, 0.13f));
+                        renderTarget_->FillRoundedRectangle(D2D1::RoundedRect(ToD2DRect(row.rowRect), 5.0f * s, 5.0f * s), brush.Get());
+                    }
                 }
 
                 // Avatar circle or minimal status dot
@@ -779,7 +806,7 @@ bool OverlayRenderer::Render(HWND hwnd,
                 const float acy = (row.avatarRect.top + row.avatarRect.bottom) * 0.5f;
                 const float ar  = (std::min)(row.avatarRect.Width(), row.avatarRect.Height()) * 0.5f;
 
-                if (settings.showAvatars) {
+                if (showAvatars) {
                     ID2D1Bitmap* avatarBmp = GetOrLoadAvatar(member.avatarPath);
                     if (avatarBmp) {
                         const D2D1_SIZE_F bmpSize = avatarBmp->GetSize();
@@ -827,12 +854,21 @@ bool OverlayRenderer::Render(HWND hwnd,
                         renderTarget_->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(acx, acy), ar + 0.5f * s, ar + 0.5f * s), brush.Get(), 1.6f * s);
                     }
                 } else {
+                    if (superCompact) {
+                        // Subtle dark halo so the dot remains readable over bright game scenes
+                        brush->SetColor(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.72f));
+                        renderTarget_->FillEllipse(D2D1::Ellipse(D2D1::Point2F(acx, acy), ar + 1.0f * s, ar + 1.0f * s), brush.Get());
+                    }
                     if (highlightSpeak) {
+                        if (superCompact && settings.speakingPulse) {
+                            brush->SetColor(D2D1::ColorF(palette.accent.r, palette.accent.g, palette.accent.b, 0.42f * pulseNorm));
+                            renderTarget_->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(acx, acy), ar + 1.6f * s, ar + 1.6f * s), brush.Get(), 1.4f * s);
+                        }
                         brush->SetColor(palette.accent);
                     } else if (highlightSelfDisabled) {
                         brush->SetColor(palette.talkingDisabled);
                     } else {
-                        brush->SetColor(D2D1::ColorF(palette.textMuted.r, palette.textMuted.g, palette.textMuted.b, 0.50f));
+                        brush->SetColor(D2D1::ColorF(palette.textMuted.r, palette.textMuted.g, palette.textMuted.b, superCompact ? 0.68f : 0.50f));
                     }
                     renderTarget_->FillEllipse(D2D1::Ellipse(D2D1::Point2F(acx, acy), ar, ar), brush.Get());
                 }
@@ -840,15 +876,15 @@ bool OverlayRenderer::Render(HWND hwnd,
                 // Single-line compact nickname: bright white while speaking, soft while idle, dimmed while muted
                 const std::wstring wideNick = utf8::ToWide(member.nickname);
                 if (highlightSpeak) {
-                    brush->SetColor(palette.textPrimary);
+                    brush->SetColor(superCompact ? palette.accent : palette.textPrimary);
                 } else if (highlightSelfDisabled) {
                     brush->SetColor(palette.talkingDisabled);
                 } else if (isAnyMuted) {
                     brush->SetColor(palette.textMuted);
                 } else {
-                    brush->SetColor(palette.textSecondary);
+                    brush->SetColor(superCompact ? palette.textPrimary : palette.textSecondary);
                 }
-                DrawEllipsizedText(renderTarget_.Get(), wideNick, nameFormat_.Get(), row.textRect, brush.Get());
+                DrawEllipsizedText(renderTarget_.Get(), wideNick, nameFormat_.Get(), row.textRect, brush.Get(), superCompact, s);
 
                 // Right-side icons shown ONLY for mute / deafen / unknown states (zero clutter or width jitter)
                 if (row.iconCount > 0) {
@@ -903,7 +939,7 @@ bool OverlayRenderer::Render(HWND hwnd,
                 }
             }
             brush->SetColor(palette.textMuted);
-            DrawEllipsizedText(renderTarget_.Get(), footerText, footerFormat_.Get(), layout.footerRect, brush.Get());
+            DrawEllipsizedText(renderTarget_.Get(), footerText, footerFormat_.Get(), layout.footerRect, brush.Get(), superCompact, s);
         }
 
     if (editMode) {

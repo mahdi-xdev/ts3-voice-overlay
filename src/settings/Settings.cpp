@@ -236,6 +236,7 @@ bool Settings::operator==(const Settings& other) const {
            avatarSizePx == other.avatarSizePx &&
            fontSizePt == other.fontSizePt &&
            compactMode == other.compactMode &&
+           superCompactMode == other.superCompactMode &&
            speakingHighlight == other.speakingHighlight &&
            speakingPulse == other.speakingPulse &&
            showAvatars == other.showAvatars &&
@@ -285,6 +286,7 @@ std::string SerializeSettingsJson(const Settings& input) {
         { "avatar_size_px", s.avatarSizePx },
         { "font_size_pt", s.fontSizePt },
         { "compact_mode", s.compactMode },
+        { "super_compact_mode", s.superCompactMode },
         { "speaking_highlight", s.speakingHighlight },
         { "speaking_pulse", s.speakingPulse },
         { "show_avatars", s.showAvatars },
@@ -364,6 +366,7 @@ bool ParseSettingsJson(const std::string& jsonText, Settings& outSettings, std::
             s.avatarSizePx       = ReadOr<int>(*it, "avatar_size_px", s.avatarSizePx);
             s.fontSizePt         = ReadOr<int>(*it, "font_size_pt", s.fontSizePt);
             s.compactMode        = ReadOr<bool>(*it, "compact_mode", s.compactMode);
+            s.superCompactMode   = ReadOr<bool>(*it, "super_compact_mode", s.superCompactMode);
         }
     }
 

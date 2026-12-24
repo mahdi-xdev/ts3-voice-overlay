@@ -8,7 +8,7 @@
 
 ## Highlights / ویژگی‌های کلیدی
 
-- **Compact & Responsive Layout** — Automatically fits width to live DirectWrite username metrics (zero speaking width jitter) and scales height dynamically from `1` up to `10` active members (`+N more` indicator for larger channels).
+- **Compact & Responsive Layout** — Automatically fits width to live DirectWrite username metrics (zero speaking width jitter) and scales height dynamically from `1` up to `10` active members (`+N more` indicator for larger channels). Includes **Super-Compact mode** (no avatars, no background card — just crisp floating text with subtle shadow and a tiny speaking dot).
 - **Single Native DLL (`ts3_voice_overlay.dll`)** — No companion `.exe`, no background service, no Electron/CEF/WebView, and no VC++ Redistributable required (statically linked runtime).
 - **Anti-Cheat Safe by Design** — Uses a standard layered Win32 topmost window (`WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE`) and non-invasive `CreateToolhelp32Snapshot` process basename checks. Never hooks DirectX/OpenGL/Vulkan or reads game memory.
 - **Accurate TeamSpeak 3 State (API 26)** — Live talk highlight, avatar cache support (`getAvatar` / `onAvatarUpdated`) with deterministic colored initials fallback, and real `CLIENT_INPUT_MUTED` / `CLIENT_OUTPUT_MUTED` / `CLIENT_OUTPUTONLY_MUTED` indicators with explicit `Unknown` fallback.

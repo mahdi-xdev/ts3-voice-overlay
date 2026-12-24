@@ -71,6 +71,7 @@ struct Settings {
     int         avatarSizePx        = 20;
     int         fontSizePt          = 11;
     bool        compactMode         = false;
+    bool        superCompactMode    = false; // No avatars, no tinted background card, crisp floating text
     bool        speakingHighlight   = true;
     bool        speakingPulse       = true;
     bool        showAvatars         = true;

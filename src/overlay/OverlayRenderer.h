@@ -70,7 +70,9 @@ private:
                             const std::wstring& text,
                             IDWriteTextFormat* format,
                             const RectF& rect,
-                            ID2D1Brush* brush);
+                            ID2D1Brush* brush,
+                            bool withShadow = false,
+                            float shadowScale = 1.0f);
 
     Microsoft::WRL::ComPtr<ID2D1Factory>        d2dFactory_;
     Microsoft::WRL::ComPtr<IDWriteFactory>      dwriteFactory_;

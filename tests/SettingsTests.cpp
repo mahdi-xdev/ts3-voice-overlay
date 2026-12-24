@@ -31,6 +31,7 @@ int main() {
     CHECK(defaults.avatarSizePx == 20);
     CHECK(defaults.fontSizePt == 11);
     CHECK(defaults.compactMode == false);
+    CHECK(defaults.superCompactMode == false);
     CHECK(defaults.alwaysOnTop == true);
     CHECK(defaults.clickThrough == true);
     CHECK(defaults.showMemberCount == false);
@@ -48,6 +49,7 @@ int main() {
     custom.opacityPercent = 999;     // clamped to 100
     custom.widthPx = 50;             // clamped to 120
     custom.maxVisibleMembers = 99;   // clamped to 10
+    custom.superCompactMode = true;
     custom.accentColorHex = "not-a-color"; // reset to #22C55E
     custom.gameExecutables = { "CS2.exe", "cs2.exe", "D:\\Games\\valorant.exe" };
     custom.Validate();
@@ -84,6 +86,18 @@ int main() {
     CHECK(migrated.avatarSizePx == 20);
     CHECK(migrated.showChannelName == false);
     CHECK(migrated.showMemberCount == false);
+    CHECK(migrated.superCompactMode == false);
+
+    // Older v2 JSON without "super_compact_mode" preserves all other fields and defaults safely to false.
+    const std::string legacyV2Json = R"({
+      "schema_version": 2,
+      "appearance": { "opacity_percent": 77, "compact_mode": true, "show_avatars": true }
+    })";
+    Settings parsedV2;
+    CHECK(ParseSettingsJson(legacyV2Json, parsedV2, err));
+    CHECK(parsedV2.opacityPercent == 77);
+    CHECK(parsedV2.compactMode == true);
+    CHECK(parsedV2.superCompactMode == false);
 
     // 5. Atomic save + malformed file recovery in a temp folder.
     const auto tempDir = std::filesystem::temp_directory_path() / L"ts3vo_settings_unit_test";

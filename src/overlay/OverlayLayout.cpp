@@ -117,25 +117,31 @@ OverlayLayout ComputeOverlayLayout(const OverlaySnapshot& snapshot,
     layout.scale = safeDpi / 96.0f;
     const float s = layout.scale;
 
-    layout.cornerRadius    = std::round((settings.compactMode ? 6.0f : 8.0f) * s);
-    layout.borderThickness = (std::max)(1.0f, std::round(1.0f * s));
-    layout.paddingX        = std::round((settings.compactMode ? 4.0f : 5.0f) * s);
-    layout.paddingY        = std::round((settings.compactMode ? 4.0f : 5.0f) * s);
+    const bool superCompact = settings.superCompactMode;
+    const bool compact      = settings.compactMode || superCompact;
+    const bool showAvatars  = settings.showAvatars && !superCompact;
 
-    const int configuredRowDip  = settings.compactMode ? settings.compactRowHeightPx : settings.rowHeightPx;
-    const int minReadableRowDip = settings.fontSizePt + (settings.compactMode ? 9 : 12);
+    layout.cornerRadius    = std::round((compact ? 6.0f : 8.0f) * s);
+    layout.borderThickness = (std::max)(1.0f, std::round(1.0f * s));
+    layout.paddingX        = std::round((superCompact ? 3.0f : (compact ? 4.0f : 5.0f)) * s);
+    layout.paddingY        = std::round((superCompact ? 2.0f : (compact ? 4.0f : 5.0f)) * s);
+
+    const int configuredRowDip  = superCompact
+        ? (std::min)(settings.compactRowHeightPx, 19)
+        : (compact ? settings.compactRowHeightPx : settings.rowHeightPx);
+    const int minReadableRowDip = settings.fontSizePt + (superCompact ? 7 : (compact ? 9 : 12));
     const float rowH            = std::round(static_cast<float>((std::max)(configuredRowDip, minReadableRowDip)) * s);
-    const float rowGap          = std::round((settings.compactMode ? 1.0f : 2.0f) * s);
-    const float innerPad        = std::round((settings.compactMode ? 4.0f : 5.0f) * s);
+    const float rowGap          = std::round((compact ? 1.0f : 2.0f) * s);
+    const float innerPad        = std::round((superCompact ? 3.0f : (compact ? 4.0f : 5.0f)) * s);
 
     const float rawAvatar   = static_cast<float>(settings.avatarSizePx) * s;
-    const float maxAvatar   = rowH - std::round((settings.compactMode ? 4.0f : 6.0f) * s);
+    const float maxAvatar   = rowH - std::round((compact ? 4.0f : 6.0f) * s);
     const float avatarSz    = (std::max)(12.0f * s, (std::min)(rawAvatar, maxAvatar));
     const float dotSz       = std::round(6.0f * s);
-    const float avatarSlotW = settings.showAvatars ? avatarSz : dotSz;
-    const float avatarGap   = std::round((settings.compactMode ? 5.0f : 7.0f) * s);
+    const float avatarSlotW = showAvatars ? avatarSz : dotSz;
+    const float avatarGap   = std::round((compact ? 5.0f : 7.0f) * s);
 
-    const float iconSz  = std::round((settings.compactMode ? 12.0f : 14.0f) * s);
+    const float iconSz  = std::round((superCompact ? 11.0f : (compact ? 12.0f : 14.0f)) * s);
     const float iconGap = std::round(3.0f * s);
 
     // Determine visible member count: auto-sizes 1..maxVisibleMembers (capped at 10).
@@ -150,9 +156,9 @@ OverlayLayout ComputeOverlayLayout(const OverlaySnapshot& snapshot,
 
     layout.showHeaderBar     = editMode;
     layout.showChannelLine   = !channelText.empty();
-    layout.showHeaderDivider = (layout.showHeaderBar || layout.showChannelLine);
+    layout.showHeaderDivider = (!superCompact || editMode) && (layout.showHeaderBar || layout.showChannelLine);
     layout.showFooter        = !footerText.empty();
-    layout.showFooterDivider = layout.showFooter && settings.showMemberCount;
+    layout.showFooterDivider = (!superCompact || editMode) && layout.showFooter && settings.showMemberCount;
 
     // Responsive width computation based on actual content + nicknames.
     const float baseFontPx = static_cast<float>(settings.fontSizePt) * s;
@@ -200,7 +206,7 @@ OverlayLayout ComputeOverlayLayout(const OverlaySnapshot& snapshot,
     }
 
     const float maxAllowedW = std::round(static_cast<float>(settings.widthPx) * s);
-    float minAllowedW       = std::round(static_cast<float>(settings.minWidthPx) * s);
+    float minAllowedW       = std::round(static_cast<float>(superCompact ? (std::min)(settings.minWidthPx, 52) : settings.minWidthPx) * s);
     if (editMode) {
         minAllowedW = (std::max)(minAllowedW, std::round(146.0f * s));
     }
@@ -251,11 +257,13 @@ OverlayLayout ComputeOverlayLayout(const OverlaySnapshot& snapshot,
         y += std::round(3.0f * s);
         layout.headerDividerY = y;
         y += std::round(4.0f * s);
+    } else if (layout.showChannelLine) {
+        y += std::round(2.0f * s);
     }
 
     // Body: compact empty pill OR 1..10 responsive member rows
     if (!hasMembers) {
-        const float emptyH = std::round((settings.compactMode ? 20.0f : 22.0f) * s);
+        const float emptyH = std::round((superCompact ? 18.0f : (compact ? 20.0f : 22.0f)) * s);
         layout.emptyStateRect = { contentLeft + innerPad, y, contentRight - innerPad, y + emptyH };
         y += emptyH;
     } else {

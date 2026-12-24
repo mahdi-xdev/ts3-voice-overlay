@@ -41,6 +41,7 @@ enum ControlId : int {
     IDC_EDT_AVATAR_SIZE,
     IDC_EDT_FONT_SIZE,
     IDC_CHK_COMPACT,
+    IDC_CHK_SUPER_COMPACT,
     IDC_CHK_SPEAKING_HL,
     IDC_CHK_SPEAKING_PULSE,
     IDC_CHK_SHOW_AVATARS,
@@ -417,11 +418,12 @@ void SettingsWindow::BuildControls() {
     SendMessageW(themeCmb, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Slate (Cool Dark)"));
     SendMessageW(themeCmb, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Midnight (Deep Ink)"));
 
-    AddControl(L"BUTTON", L"Auto-size width to usernames (responsive)", BS_AUTOCHECKBOX, 0, px, py + 188, 340, 22, IDC_CHK_RESPONSIVE_WIDTH, 1);
-    AddControl(L"BUTTON", L"Ultra-compact mode", BS_AUTOCHECKBOX, 0, px, py + 216, 240, 22, IDC_CHK_COMPACT, 1);
-    AddControl(L"BUTTON", L"Show avatars (with initials fallback)", BS_AUTOCHECKBOX, 0, px, py + 244, 300, 22, IDC_CHK_SHOW_AVATARS, 1);
-    AddControl(L"BUTTON", L"Highlight speaking members", BS_AUTOCHECKBOX, 0, px, py + 272, 300, 22, IDC_CHK_SPEAKING_HL, 1);
-    AddControl(L"BUTTON", L"Subtle pulse animation while speaking", BS_AUTOCHECKBOX, 0, px, py + 300, 320, 22, IDC_CHK_SPEAKING_PULSE, 1);
+    AddControl(L"BUTTON", L"Auto-size width to usernames (responsive)", BS_AUTOCHECKBOX, 0, px, py + 184, 340, 22, IDC_CHK_RESPONSIVE_WIDTH, 1);
+    AddControl(L"BUTTON", L"Ultra-compact mode", BS_AUTOCHECKBOX, 0, px, py + 210, 240, 22, IDC_CHK_COMPACT, 1);
+    AddControl(L"BUTTON", L"Super-compact mode (no avatars, no background)", BS_AUTOCHECKBOX, 0, px, py + 236, 360, 22, IDC_CHK_SUPER_COMPACT, 1);
+    AddControl(L"BUTTON", L"Show avatars (with initials fallback)", BS_AUTOCHECKBOX, 0, px, py + 262, 300, 22, IDC_CHK_SHOW_AVATARS, 1);
+    AddControl(L"BUTTON", L"Highlight speaking members", BS_AUTOCHECKBOX, 0, px, py + 288, 300, 22, IDC_CHK_SPEAKING_HL, 1);
+    AddControl(L"BUTTON", L"Subtle pulse animation while speaking", BS_AUTOCHECKBOX, 0, px, py + 314, 320, 22, IDC_CHK_SPEAKING_PULSE, 1);
 
     // ------------------------------------------------------------------ Tab 2: Position
     AddControl(L"STATIC", L"Monitor selection:", 0, 0, px, py + 14, 140, 20, -1, 2);
@@ -593,6 +595,7 @@ void SettingsWindow::LoadSettingsIntoControls(const Settings& s) {
     SetWindowTextW(GetDlgItem(hwnd_, IDC_EDT_ACCENT), utf8::ToWide(s.accentColorHex).c_str());
     SendMessageW(GetDlgItem(hwnd_, IDC_CMB_THEME), CB_SETCURSEL, static_cast<WPARAM>(s.theme), 0);
     setChk(IDC_CHK_COMPACT, s.compactMode);
+    setChk(IDC_CHK_SUPER_COMPACT, s.superCompactMode);
     setChk(IDC_CHK_SHOW_AVATARS, s.showAvatars);
     setChk(IDC_CHK_SPEAKING_HL, s.speakingHighlight);
     setChk(IDC_CHK_SPEAKING_PULSE, s.speakingPulse);
@@ -661,6 +664,7 @@ bool SettingsWindow::ReadControlsIntoSettings(Settings& outSettings, std::wstrin
     s.avatarSizePx       = ParseIntBounded(GetDlgItem(hwnd_, IDC_EDT_AVATAR_SIZE), s.avatarSizePx, 14, 48);
     s.fontSizePt         = ParseIntBounded(GetDlgItem(hwnd_, IDC_EDT_FONT_SIZE), s.fontSizePt, 8, 18);
     s.compactMode        = getChk(IDC_CHK_COMPACT);
+    s.superCompactMode   = getChk(IDC_CHK_SUPER_COMPACT);
     s.showAvatars        = getChk(IDC_CHK_SHOW_AVATARS);
     s.speakingHighlight  = getChk(IDC_CHK_SPEAKING_HL);
     s.speakingPulse      = getChk(IDC_CHK_SPEAKING_PULSE);
