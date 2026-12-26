@@ -480,26 +480,26 @@ void SettingsWindow::BuildControls() {
 
     // ------------------------------------------------------------------ Tab 4: Game Detection
     AddControl(L"BUTTON", L"Auto-show overlay when a configured game starts", BS_AUTOCHECKBOX, 0, px, py + 8, 420, 22, IDC_CHK_AUTO_SHOW, 4);
-    AddControl(L"BUTTON", L"Auto-hide overlay after configured games exit", BS_AUTOCHECKBOX, 0, px, py + 36, 420, 22, IDC_CHK_AUTO_HIDE, 4);
+    AddControl(L"BUTTON", L"Auto-hide overlay after configured games exit", BS_AUTOCHECKBOX, 0, px, py + 34, 420, 22, IDC_CHK_AUTO_HIDE, 4);
 
-    AddControl(L"STATIC", L"Start debounce (s):", 0, 0, px, py + 70, 130, 20, -1, 4);
-    AddControl(L"EDIT", L"1", ES_NUMBER | WS_BORDER, 0, px + 132, py + 67, 56, 24, IDC_EDT_START_DEBOUNCE, 4);
-    AddControl(L"STATIC", L"Exit grace (s):", 0, 0, px + 216, py + 70, 100, 20, -1, 4);
-    AddControl(L"EDIT", L"5", ES_NUMBER | WS_BORDER, 0, px + 318, py + 67, 56, 24, IDC_EDT_EXIT_GRACE, 4);
+    AddControl(L"STATIC", L"Start debounce (s):", 0, 0, px, py + 66, 130, 20, -1, 4);
+    AddControl(L"EDIT", L"1", ES_NUMBER | WS_BORDER, 0, px + 132, py + 63, 56, 24, IDC_EDT_START_DEBOUNCE, 4);
+    AddControl(L"STATIC", L"Exit grace (s):", 0, 0, px + 216, py + 66, 100, 20, -1, 4);
+    AddControl(L"EDIT", L"5", ES_NUMBER | WS_BORDER, 0, px + 318, py + 63, 56, 24, IDC_EDT_EXIT_GRACE, 4);
 
-    AddControl(L"STATIC", L"Configured game executables (basename only, case-insensitive):", 0, 0, px, py + 104, 460, 18, -1, 4);
-    AddControl(L"LISTBOX", L"", LBS_NOTIFY | WS_VSCROLL | WS_BORDER, 0, px, py + 126, 360, 126, IDC_LST_GAMES, 4);
-    AddControl(L"BUTTON", strings::kBtnRemoveSelected, BS_PUSHBUTTON, 0, px + 372, py + 126, 130, 28, IDC_BTN_REMOVE_GAME, 4);
+    AddControl(L"STATIC", L"Configured game executables (basename only, case-insensitive):", 0, 0, px, py + 96, 460, 18, -1, 4);
+    AddControl(L"LISTBOX", L"", LBS_NOTIFY | WS_VSCROLL | WS_BORDER, 0, px, py + 116, 360, 112, IDC_LST_GAMES, 4);
+    AddControl(L"BUTTON", strings::kBtnRemoveSelected, BS_PUSHBUTTON, 0, px + 372, py + 116, 130, 28, IDC_BTN_REMOVE_GAME, 4);
 
-    AddControl(L"EDIT", L"", WS_BORDER, 0, px, py + 260, 360, 24, IDC_EDT_ADD_GAME, 4);
-    AddControl(L"BUTTON", strings::kBtnAddProcess, BS_PUSHBUTTON, 0, px + 372, py + 258, 130, 28, IDC_BTN_ADD_GAME, 4);
+    AddControl(L"EDIT", L"", WS_BORDER, 0, px, py + 236, 360, 24, IDC_EDT_ADD_GAME, 4);
+    AddControl(L"BUTTON", strings::kBtnAddProcess, BS_PUSHBUTTON, 0, px + 372, py + 234, 130, 28, IDC_BTN_ADD_GAME, 4);
 
-    AddControl(L"STATIC", L"Add from currently running processes:", 0, 0, px, py + 296, 320, 18, -1, 4);
-    AddControl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL, 0, px, py + 316, 268, 200, IDC_CMB_RUNNING_PROCS, 4);
-    AddControl(L"BUTTON", strings::kBtnRefreshProcesses, BS_PUSHBUTTON, 0, px + 276, py + 315, 110, 26, IDC_BTN_REFRESH_PROCS, 4);
-    AddControl(L"BUTTON", L"Add", BS_PUSHBUTTON, 0, px + 394, py + 315, 108, 26, IDC_BTN_ADD_RUNNING, 4);
+    AddControl(L"STATIC", L"Add from currently running processes:", 0, 0, px, py + 270, 320, 18, -1, 4);
+    AddControl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL, 0, px, py + 290, 268, 200, IDC_CMB_RUNNING_PROCS, 4);
+    AddControl(L"BUTTON", strings::kBtnRefreshProcesses, BS_PUSHBUTTON, 0, px + 276, py + 289, 110, 26, IDC_BTN_REFRESH_PROCS, 4);
+    AddControl(L"BUTTON", L"Add", BS_PUSHBUTTON, 0, px + 394, py + 289, 108, 26, IDC_BTN_ADD_RUNNING, 4);
 
-    AddControl(L"STATIC", strings::kGameNotConfiguredHint, 0, 0, px, py + 350, 495, 42, IDC_LBL_GAME_HINT, 4);
+    AddControl(L"STATIC", strings::kGameNotConfiguredHint, 0, 0, px, py + 326, 502, 64, IDC_LBL_GAME_HINT, 4);
 
     // ------------------------------------------------------------------ Tab 5: About / Diagnostics
     AddControl(L"EDIT", L"", ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL | WS_BORDER,

@@ -55,8 +55,8 @@ inline constexpr const wchar_t* kBtnCopyDiagnostics     = L"Copy Diagnostic Summ
 inline constexpr const wchar_t* kBtnOpenLogFolder       = L"Open Data Folder";
 
 inline constexpr const wchar_t* kGameNotConfiguredHint =
-    L"No games configured yet. Add an executable name (e.g. cs2.exe) or pick a running process below. "
-    L"You can still show/hide the overlay via the TeamSpeak Plugins menu or global hotkey.";
+    L"No games configured yet. Add an executable (e.g. cs2.exe) or pick a running process above.\r\n"
+    L"Tip: Use the TeamSpeak Plugins menu or global hotkey to show/hide the overlay manually.";
 
 inline constexpr const wchar_t* kFullscreenNote =
     L"Note: Works over Windowed and Borderless Fullscreen games. True Exclusive Fullscreen games "
