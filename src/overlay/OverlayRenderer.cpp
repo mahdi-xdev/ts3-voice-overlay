@@ -908,6 +908,23 @@ bool OverlayRenderer::Render(HWND hwnd,
                                     highlightSelfDisabled ? palette.talkingDisabled : palette.micMuted, true, s);
                     }
                 }
+
+                // Tiny crisp red recording dot (privacy cue for CLIENT_IS_RECORDING == 1)
+                if (row.isRecording) {
+                    const float rcx = (row.recordingDotRect.left + row.recordingDotRect.right) * 0.5f;
+                    const float rcy = (row.recordingDotRect.top + row.recordingDotRect.bottom) * 0.5f;
+                    const float rr  = (std::min)(row.recordingDotRect.Width(), row.recordingDotRect.Height()) * 0.5f;
+
+                    // Subtle dark halo so the dot pops cleanly over bright games or green speaking rows
+                    brush->SetColor(D2D1::ColorF(0.0f, 0.0f, 0.0f, superCompact ? 0.80f : 0.65f));
+                    renderTarget_->FillEllipse(D2D1::Ellipse(D2D1::Point2F(rcx, rcy), rr + 1.0f * s, rr + 1.0f * s), brush.Get());
+
+                    // Soft outer ring + vivid solid recording dot (0% idle CPU, no blinking)
+                    brush->SetColor(D2D1::ColorF(0.94f, 0.27f, 0.27f, 0.35f));
+                    renderTarget_->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(rcx, rcy), rr + 1.1f * s, rr + 1.1f * s), brush.Get(), 1.1f * s);
+                    brush->SetColor(RgbToColorF(0xEF4444u, 1.0f));
+                    renderTarget_->FillEllipse(D2D1::Ellipse(D2D1::Point2F(rcx, rcy), rr, rr), brush.Get());
+                }
             }
         }
 

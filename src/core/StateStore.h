@@ -43,6 +43,9 @@ public:
                            TriState inputMuted,
                            TriState outputMuted,
                            TriState outputOnlyMuted);
+    void UpdateMemberRecording(std::uint64_t handlerId,
+                               std::uint16_t clientId,
+                               TriState isRecording);
     void UpdateMemberTalkStatus(std::uint64_t handlerId,
                                 std::uint16_t clientId,
                                 bool isSpeaking,

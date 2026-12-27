@@ -23,6 +23,7 @@ struct MemberState {
     TriState      inputMuted           = TriState::Unknown; // CLIENT_INPUT_MUTED
     TriState      outputMuted          = TriState::Unknown; // CLIENT_OUTPUT_MUTED (implies mic muted)
     TriState      outputOnlyMuted      = TriState::Unknown; // CLIENT_OUTPUTONLY_MUTED (mic may stay active)
+    TriState      isRecording          = TriState::Unknown; // CLIENT_IS_RECORDING (incoming audio recording)
 };
 
 struct ConnectionOption {
@@ -43,6 +44,7 @@ struct OverlaySnapshot {
     std::vector<MemberState>      members;
     std::vector<ConnectionOption> connections;
     bool                          hasSpeakingMember      = false;
+    bool                          hasRecordingMember     = false;
 };
 
 std::vector<MemberState> SortChannelMembers(std::vector<MemberState> members, bool sortSpeakingFirst);

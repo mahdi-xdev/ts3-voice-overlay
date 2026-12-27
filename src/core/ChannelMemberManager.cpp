@@ -62,6 +62,15 @@ bool ChannelMemberManager::UpdateMuteStates(std::uint16_t clientId,
     return true;
 }
 
+bool ChannelMemberManager::UpdateRecordingState(std::uint16_t clientId, TriState isRecording) {
+    auto it = members_.find(clientId);
+    if (it == members_.end() || it->second.isRecording == isRecording) {
+        return false;
+    }
+    it->second.isRecording = isRecording;
+    return true;
+}
+
 bool ChannelMemberManager::UpdateTalkStatus(std::uint16_t clientId,
                                             bool isSelf,
                                             bool isSpeaking,

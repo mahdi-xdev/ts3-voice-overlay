@@ -20,6 +20,7 @@ public:
                           TriState inputMuted,
                           TriState outputMuted,
                           TriState outputOnlyMuted);
+    bool UpdateRecordingState(std::uint16_t clientId, TriState isRecording);
     bool UpdateTalkStatus(std::uint16_t clientId,
                           bool isSelf,
                           bool isSpeaking,

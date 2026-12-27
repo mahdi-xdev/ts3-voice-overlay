@@ -215,6 +215,22 @@ void StateStore::UpdateMemberMutes(std::uint64_t handlerId,
     FireNotify(cb);
 }
 
+void StateStore::UpdateMemberRecording(std::uint64_t handlerId,
+                                       std::uint16_t clientId,
+                                       TriState isRecording) {
+    NotifyCallback cb;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        auto* conn = manager_.Find(handlerId);
+        if (!conn || !conn->members.UpdateRecordingState(clientId, isRecording)) {
+            return;
+        }
+        RebuildSnapshotLocked();
+        cb = notifyCallback_;
+    }
+    FireNotify(cb);
+}
+
 void StateStore::UpdateMemberTalkStatus(std::uint64_t handlerId,
                                         std::uint16_t clientId,
                                         bool isSpeaking,
@@ -304,6 +320,11 @@ void StateStore::RebuildSnapshotLocked() {
         for (const auto& m : next.members) {
             if (m.isSpeaking || m.talkingWhileDisabled) {
                 next.hasSpeakingMember = true;
+            }
+            if (m.isRecording == TriState::True) {
+                next.hasRecordingMember = true;
+            }
+            if (next.hasSpeakingMember && next.hasRecordingMember) {
                 break;
             }
         }

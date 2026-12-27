@@ -141,8 +141,9 @@ OverlayLayout ComputeOverlayLayout(const OverlaySnapshot& snapshot,
     const float avatarSlotW = showAvatars ? avatarSz : dotSz;
     const float avatarGap   = std::round((compact ? 5.0f : 7.0f) * s);
 
-    const float iconSz  = std::round((superCompact ? 11.0f : (compact ? 12.0f : 14.0f)) * s);
-    const float iconGap = std::round(3.0f * s);
+    const float iconSz   = std::round((superCompact ? 11.0f : (compact ? 12.0f : 14.0f)) * s);
+    const float iconGap  = std::round(3.0f * s);
+    const float recDotSz = std::round((superCompact ? 6.0f : 7.0f) * s);
 
     // Determine visible member count: auto-sizes 1..maxVisibleMembers (capped at 10).
     const std::size_t memberCap = static_cast<std::size_t>(
@@ -187,14 +188,20 @@ OverlayLayout ComputeOverlayLayout(const OverlaySnapshot& snapshot,
         for (std::size_t i = 0; i < visibleCount; ++i) {
             const auto& m = snapshot.members[i];
             const int icons = CountPersistentMemberIcons(m);
-            const float iconsW = (icons <= 0)
+            const bool isRecording = (m.isRecording == TriState::True);
+            const float iconsPartW = (icons <= 0)
                 ? 0.0f
-                : (std::round(5.0f * s) + static_cast<float>(icons) * iconSz +
-                   static_cast<float>(icons - 1) * iconGap);
+                : (static_cast<float>(icons) * iconSz + static_cast<float>(icons - 1) * iconGap);
+            const float recPartW = isRecording
+                ? (recDotSz + ((icons > 0) ? iconGap : 0.0f))
+                : 0.0f;
+            const float rightAreaW = (isRecording || icons > 0)
+                ? (std::round(5.0f * s) + recPartW + iconsPartW)
+                : 0.0f;
             const std::wstring wideNick = utf8::ToWide(m.nickname);
             const float nickW = MeasureWidth(measureFn, wideNick, baseFontPx, true);
             const float rowW  = layout.paddingX * 2.0f + innerPad * 2.0f +
-                                avatarSlotW + avatarGap + nickW + std::round(3.0f * s) + iconsW;
+                                avatarSlotW + avatarGap + nickW + std::round(3.0f * s) + rightAreaW;
             maxContentWidth = (std::max)(maxContentWidth, rowW);
         }
     }
@@ -272,6 +279,7 @@ OverlayLayout ComputeOverlayLayout(const OverlaySnapshot& snapshot,
             RowLayout row;
             row.memberIndex = i;
             row.iconCount   = CountPersistentMemberIcons(snapshot.members[i]);
+            row.isRecording = (snapshot.members[i].isRecording == TriState::True);
             row.rowRect     = { contentLeft, y, contentRight, y + rowH };
 
             row.avatarRect = {
@@ -281,22 +289,34 @@ OverlayLayout ComputeOverlayLayout(const OverlaySnapshot& snapshot,
                 row.rowRect.top + (rowH + avatarSlotW) * 0.5f
             };
 
-            float textRight = row.rowRect.right - innerPad;
+            float cursorRight = row.rowRect.right - innerPad;
+            float textRight   = cursorRight;
+            if (row.isRecording) {
+                row.recordingDotRect = {
+                    cursorRight - recDotSz,
+                    row.rowRect.top + (rowH - recDotSz) * 0.5f,
+                    cursorRight,
+                    row.rowRect.top + (rowH + recDotSz) * 0.5f
+                };
+                cursorRight = row.recordingDotRect.left - iconGap;
+                textRight   = row.recordingDotRect.left - std::round(5.0f * s);
+            }
             if (row.iconCount >= 1) {
                 row.statusIconRect = {
-                    row.rowRect.right - innerPad - iconSz,
+                    cursorRight - iconSz,
                     row.rowRect.top + (rowH - iconSz) * 0.5f,
-                    row.rowRect.right - innerPad,
+                    cursorRight,
                     row.rowRect.top + (rowH + iconSz) * 0.5f
                 };
-                textRight = row.statusIconRect.left - std::round(5.0f * s);
+                cursorRight = row.statusIconRect.left - iconGap;
+                textRight   = row.statusIconRect.left - std::round(5.0f * s);
             }
             if (row.iconCount >= 2) {
                 row.secondaryIconRect = {
-                    row.statusIconRect.left - iconGap - iconSz,
-                    row.statusIconRect.top,
-                    row.statusIconRect.left - iconGap,
-                    row.statusIconRect.bottom
+                    cursorRight - iconSz,
+                    row.rowRect.top + (rowH - iconSz) * 0.5f,
+                    cursorRight,
+                    row.rowRect.top + (rowH + iconSz) * 0.5f
                 };
                 textRight = row.secondaryIconRect.left - std::round(5.0f * s);
             }

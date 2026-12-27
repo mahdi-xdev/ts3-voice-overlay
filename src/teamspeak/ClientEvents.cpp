@@ -92,11 +92,13 @@ void ClientEvents::OnUpdateClient(std::uint64_t handlerId, anyID clientId) {
         state_.UpdateMemberNickname(handlerId, clientId, nickname);
     }
 
-    // Query documented public mute properties; unavailable values remain TriState::Unknown.
+    // Query documented public mute and recording properties; unavailable values remain TriState::Unknown.
     const TriState inMuted   = api_.GetClientIntTriState(handlerId, clientId, isSelf, CLIENT_INPUT_MUTED);
     const TriState outMuted  = api_.GetClientIntTriState(handlerId, clientId, isSelf, CLIENT_OUTPUT_MUTED);
     const TriState outOnly   = api_.GetClientIntTriState(handlerId, clientId, isSelf, CLIENT_OUTPUTONLY_MUTED);
+    const TriState recording = api_.GetClientIntTriState(handlerId, clientId, isSelf, CLIENT_IS_RECORDING);
     state_.UpdateMemberMutes(handlerId, clientId, inMuted, outMuted, outOnly);
+    state_.UpdateMemberRecording(handlerId, clientId, recording);
 }
 
 void ClientEvents::OnClientSelfVariableUpdate(std::uint64_t handlerId, int flag) {
@@ -107,6 +109,7 @@ void ClientEvents::OnClientSelfVariableUpdate(std::uint64_t handlerId, int flag)
         case CLIENT_OUTPUTONLY_MUTED:
         case CLIENT_INPUT_DEACTIVATED:
         case CLIENT_FLAG_TALKING:
+        case CLIENT_IS_RECORDING:
             break;
         default:
             return;

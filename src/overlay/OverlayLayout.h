@@ -28,11 +28,13 @@ struct RectF {
 struct RowLayout {
     std::size_t memberIndex = 0;
     int         iconCount   = 0;
+    bool        isRecording = false;
     RectF       rowRect;
     RectF       avatarRect;
     RectF       textRect;
     RectF       statusIconRect;
     RectF       secondaryIconRect;
+    RectF       recordingDotRect;
 };
 
 struct OverlayLayout {

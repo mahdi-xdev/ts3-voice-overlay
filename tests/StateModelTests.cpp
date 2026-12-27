@@ -189,6 +189,74 @@ int main() {
     CHECK(editSuperLayout.showHeaderBar);
     CHECK(editSuperLayout.width >= 146.0f);
 
+    // Privacy recording indicator (CLIENT_IS_RECORDING):
+    // Defaults to Unknown, updates cleanly without spurious notifications, clears on channel switch,
+    // and never overlaps text or mute/deafen icons in either normal or super-compact mode.
+    MemberState recMember{ 40, "Streamer", "", 0, false, false, false, TriState::True, TriState::True, TriState::False };
+    CHECK(recMember.isRecording == TriState::Unknown);
+    store.SetConnectionEstablished(4, "Privacy Test", 40, 400, "Voice", { recMember });
+    store.SetCurrentTabHandler(4);
+    auto recSnap = store.GetSnapshot();
+    CHECK(!recSnap.hasRecordingMember);
+
+    const int beforeRecNotify = notifyCount;
+    store.UpdateMemberRecording(4, 40, TriState::True);
+    recSnap = store.GetSnapshot();
+    CHECK(recSnap.hasRecordingMember);
+    CHECK(recSnap.members[0].isRecording == TriState::True);
+    CHECK(notifyCount == beforeRecNotify + 1);
+
+    // Duplicate update must not fire a redundant UI notification.
+    store.UpdateMemberRecording(4, 40, TriState::True);
+    CHECK(notifyCount == beforeRecNotify + 1);
+
+    // Layout: outputMuted + inputMuted + recording == True => 3 distinct non-overlapping slots!
+    const auto recNormalLayout = ComputeOverlayLayout(recSnap, respSettings, 96, false);
+    CHECK(recNormalLayout.rows.size() == 1);
+    const auto& rNorm = recNormalLayout.rows[0];
+    CHECK(rNorm.isRecording);
+    CHECK(rNorm.recordingDotRect.Width() >= 6.0f);
+    CHECK(rNorm.iconCount == 2);
+    CHECK(rNorm.textRect.right <= rNorm.secondaryIconRect.left);
+    CHECK(rNorm.secondaryIconRect.right <= rNorm.statusIconRect.left);
+    CHECK(rNorm.statusIconRect.right <= rNorm.recordingDotRect.left);
+    CHECK(rNorm.recordingDotRect.right <= rNorm.rowRect.right);
+
+    // Recording dot in Super-Compact mode also fits without overlap.
+    const auto recSuperLayout = ComputeOverlayLayout(recSnap, superSettings, 96, false);
+    const auto& rSup = recSuperLayout.rows[0];
+    CHECK(rSup.isRecording);
+    CHECK(rSup.recordingDotRect.Width() >= 5.0f);
+    CHECK(rSup.textRect.right <= rSup.secondaryIconRect.left);
+    CHECK(rSup.statusIconRect.right <= rSup.recordingDotRect.left);
+
+    // Non-recording row reserves 0 extra width for recordingDotRect.
+    store.UpdateMemberRecording(4, 40, TriState::False);
+    recSnap = store.GetSnapshot();
+    CHECK(!recSnap.hasRecordingMember);
+    const auto noRecLayout = ComputeOverlayLayout(recSnap, respSettings, 96, false);
+    CHECK(!noRecLayout.rows[0].isRecording);
+    CHECK(noRecLayout.rows[0].recordingDotRect.Width() == 0.0f);
+    CHECK(noRecLayout.width < recNormalLayout.width);
+
+    // Recording with Unknown mute properties must keep Unknown icon visible alongside the red dot.
+    MemberState unknownMuteRec{ 41, "UnknownRec", "", 0, false, false, false,
+                                TriState::Unknown, TriState::Unknown, TriState::Unknown, TriState::True };
+    OverlaySnapshot unknownSnap;
+    unknownSnap.connected = true;
+    unknownSnap.inChannel = true;
+    unknownSnap.members   = { unknownMuteRec };
+    const auto unknownRecLayout = ComputeOverlayLayout(unknownSnap, respSettings, 96, false);
+    CHECK(unknownRecLayout.rows[0].isRecording);
+    CHECK(unknownRecLayout.rows[0].iconCount == 1);
+    CHECK(unknownRecLayout.rows[0].statusIconRect.right <= unknownRecLayout.rows[0].recordingDotRect.left);
+
+    // Channel switch clears stale recording state.
+    store.UpdateMemberRecording(4, 40, TriState::True);
+    store.SetChannelSnapshot(4, 401, "Other", { MemberState{ 40, "Streamer" } });
+    CHECK(!store.GetSnapshot().hasRecordingMember);
+    store.SetConnectionDisconnected(4);
+
     // Initials & deterministic fallback colors
     CHECK(BuildInitials("Alice Smith") == L"AS");
     CHECK(BuildInitials("  solo ") == L"S");

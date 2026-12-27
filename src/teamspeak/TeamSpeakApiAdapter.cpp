@@ -252,6 +252,7 @@ MemberState TeamSpeakApiAdapter::BuildMemberState(std::uint64_t handlerId,
     member.inputMuted      = GetClientIntTriState(handlerId, clientId, member.isSelf, CLIENT_INPUT_MUTED);
     member.outputMuted     = GetClientIntTriState(handlerId, clientId, member.isSelf, CLIENT_OUTPUT_MUTED);
     member.outputOnlyMuted = GetClientIntTriState(handlerId, clientId, member.isSelf, CLIENT_OUTPUTONLY_MUTED);
+    member.isRecording     = GetClientIntTriState(handlerId, clientId, member.isSelf, CLIENT_IS_RECORDING);
 
     bool whileDisabled = false;
     member.isSpeaking           = QueryClientTalking(handlerId, clientId, member.isSelf, whileDisabled);

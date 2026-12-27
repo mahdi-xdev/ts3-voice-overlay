@@ -1,8 +1,8 @@
 # TS3 Voice Overlay
 
-A tiny, native **TeamSpeak 3** voice overlay plugin for Windows (x64, API 26) — Discord-style clarity as a single C++17 DLL with **no companion app** and **no game injection**.
+A tiny, native **TeamSpeak 3** voice overlay plugin for Windows (x64, API 26) — Discord-style clarity as a single C++17 DLL with **no companion app**, **no game injection**, and a live red **recording indicator** (`CLIENT_IS_RECORDING`) for privacy.
 
-پلاگین سبک و بومی **TeamSpeak 3** برای نمایش اعضای کانال صوتی روی صفحه بازی؛ یک فایل `DLL` مستقل بدون برنامه جانبی و بدون تزریق کد به بازی‌ها.
+پلاگین سبک و بومی **TeamSpeak 3** برای نمایش اعضای کانال صوتی روی صفحه بازی؛ یک فایل `DLL` مستقل بدون برنامه جانبی، بدون تزریق کد به بازی‌ها و همراه با **نقطه قرمز نشانگر ضبط صدا** برای حریم خصوصی.
 
 ---
 
