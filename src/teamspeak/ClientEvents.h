@@ -17,8 +17,9 @@ public:
                                 std::uint64_t newChannelId,
                                 int visibility = -1);
     void OnUpdateClient(std::uint64_t handlerId, anyID clientId);
-    void OnClientSelfVariableUpdate(std::uint64_t handlerId, int flag);
+    void OnClientSelfVariableUpdate(std::uint64_t handlerId, int flag, const char* newValue = nullptr);
     void OnClientDisplayNameChanged(std::uint64_t handlerId, anyID clientId, const char* displayName);
+    void OnChannelSubscribed(std::uint64_t handlerId, std::uint64_t channelId);
 
 private:
     void RebuildCurrentChannel(std::uint64_t handlerId, anyID localClientId, std::uint64_t newChannelId);

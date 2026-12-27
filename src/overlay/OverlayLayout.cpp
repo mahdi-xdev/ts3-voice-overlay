@@ -134,16 +134,20 @@ OverlayLayout ComputeOverlayLayout(const OverlaySnapshot& snapshot,
     const float rowGap          = std::round((compact ? 1.0f : 2.0f) * s);
     const float innerPad        = std::round((superCompact ? 3.0f : (compact ? 4.0f : 5.0f)) * s);
 
-    const float rawAvatar   = static_cast<float>(settings.avatarSizePx) * s;
-    const float maxAvatar   = rowH - std::round((compact ? 4.0f : 6.0f) * s);
-    const float avatarSz    = (std::max)(12.0f * s, (std::min)(rawAvatar, maxAvatar));
-    const float dotSz       = std::round(6.0f * s);
-    const float avatarSlotW = showAvatars ? avatarSz : dotSz;
+    const float maxAllowedW = std::round(static_cast<float>(settings.widthPx) * s);
+    const float iconSz      = std::round((superCompact ? 11.0f : (compact ? 12.0f : 14.0f)) * s);
+    const float iconGap     = std::round(3.0f * s);
+    const float recDotSz    = std::round((superCompact ? 6.0f : 7.0f) * s);
     const float avatarGap   = std::round((compact ? 5.0f : 7.0f) * s);
 
-    const float iconSz   = std::round((superCompact ? 11.0f : (compact ? 12.0f : 14.0f)) * s);
-    const float iconGap  = std::round(3.0f * s);
-    const float recDotSz = std::round((superCompact ? 6.0f : 7.0f) * s);
+    const float rawAvatar      = static_cast<float>(settings.avatarSizePx) * s;
+    const float maxAvatarByRow = rowH - std::round((compact ? 4.0f : 6.0f) * s);
+    const float maxWorstRightW = 2.0f * iconSz + 2.0f * iconGap + recDotSz + std::round(5.0f * s);
+    const float maxAvatarByW   = maxAllowedW - (layout.paddingX * 2.0f + innerPad * 2.0f + avatarGap + maxWorstRightW + std::round(20.0f * s));
+    const float maxAvatar      = (std::min)(maxAvatarByRow, maxAvatarByW);
+    const float avatarSz       = (std::max)(12.0f * s, (std::min)(rawAvatar, maxAvatar));
+    const float dotSz          = std::round(6.0f * s);
+    const float avatarSlotW    = showAvatars ? avatarSz : dotSz;
 
     // Determine visible member count: auto-sizes 1..maxVisibleMembers (capped at 10).
     const std::size_t memberCap = static_cast<std::size_t>(
@@ -208,11 +212,10 @@ OverlayLayout ComputeOverlayLayout(const OverlaySnapshot& snapshot,
 
     if (layout.showFooter) {
         const float fw = layout.paddingX * 2.0f + innerPad * 2.0f +
-                         MeasureWidth(measureFn, footerText, footFontPx, false) + 4.0f * s;
+                         MeasureWidth(measureFn, footerText, footFontPx, true) + 4.0f * s;
         maxContentWidth = (std::max)(maxContentWidth, fw);
     }
 
-    const float maxAllowedW = std::round(static_cast<float>(settings.widthPx) * s);
     float minAllowedW       = std::round(static_cast<float>(superCompact ? (std::min)(settings.minWidthPx, 52) : settings.minWidthPx) * s);
     if (editMode) {
         minAllowedW = (std::max)(minAllowedW, std::round(146.0f * s));
@@ -289,8 +292,9 @@ OverlayLayout ComputeOverlayLayout(const OverlaySnapshot& snapshot,
                 row.rowRect.top + (rowH + avatarSlotW) * 0.5f
             };
 
-            float cursorRight = row.rowRect.right - innerPad;
-            float textRight   = cursorRight;
+            float cursorRight   = row.rowRect.right - innerPad;
+            float textRight     = cursorRight;
+            float hardTextLimit = cursorRight;
             if (row.isRecording) {
                 row.recordingDotRect = {
                     cursorRight - recDotSz,
@@ -298,8 +302,9 @@ OverlayLayout ComputeOverlayLayout(const OverlaySnapshot& snapshot,
                     cursorRight,
                     row.rowRect.top + (rowH + recDotSz) * 0.5f
                 };
-                cursorRight = row.recordingDotRect.left - iconGap;
-                textRight   = row.recordingDotRect.left - std::round(5.0f * s);
+                cursorRight   = row.recordingDotRect.left - iconGap;
+                textRight     = row.recordingDotRect.left - std::round(5.0f * s);
+                hardTextLimit = row.recordingDotRect.left - std::round(2.0f * s);
             }
             if (row.iconCount >= 1) {
                 row.statusIconRect = {
@@ -308,8 +313,9 @@ OverlayLayout ComputeOverlayLayout(const OverlaySnapshot& snapshot,
                     cursorRight,
                     row.rowRect.top + (rowH + iconSz) * 0.5f
                 };
-                cursorRight = row.statusIconRect.left - iconGap;
-                textRight   = row.statusIconRect.left - std::round(5.0f * s);
+                cursorRight   = row.statusIconRect.left - iconGap;
+                textRight     = row.statusIconRect.left - std::round(5.0f * s);
+                hardTextLimit = row.statusIconRect.left - std::round(2.0f * s);
             }
             if (row.iconCount >= 2) {
                 row.secondaryIconRect = {
@@ -318,14 +324,16 @@ OverlayLayout ComputeOverlayLayout(const OverlaySnapshot& snapshot,
                     cursorRight,
                     row.rowRect.top + (rowH + iconSz) * 0.5f
                 };
-                textRight = row.secondaryIconRect.left - std::round(5.0f * s);
+                textRight     = row.secondaryIconRect.left - std::round(5.0f * s);
+                hardTextLimit = row.secondaryIconRect.left - std::round(2.0f * s);
             }
 
-            const float textLeft = row.avatarRect.right + avatarGap;
+            const float textLeft      = row.avatarRect.right + avatarGap;
+            const float safeTextRight = (std::max)(textLeft, (std::min)(hardTextLimit, (std::max)(textLeft + 8.0f * s, textRight)));
             row.textRect = {
                 textLeft,
                 row.rowRect.top,
-                (std::max)(textLeft + 8.0f * s, textRight),
+                safeTextRight,
                 row.rowRect.bottom
             };
 

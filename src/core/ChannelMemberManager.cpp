@@ -4,6 +4,13 @@ namespace ts3vo {
 
 void ChannelMemberManager::Clear() {
     members_.clear();
+    nextJoinOrder_ = 1;
+}
+
+void ChannelMemberManager::AdvanceJoinOrderPast(std::uint64_t order) {
+    if (order >= nextJoinOrder_) {
+        nextJoinOrder_ = order + 1;
+    }
 }
 
 void ChannelMemberManager::UpsertMember(const MemberState& member) {
@@ -12,6 +19,8 @@ void ChannelMemberManager::UpsertMember(const MemberState& member) {
         MemberState copy = member;
         if (copy.joinOrder == 0) {
             copy.joinOrder = nextJoinOrder_++;
+        } else if (copy.joinOrder >= nextJoinOrder_) {
+            nextJoinOrder_ = copy.joinOrder + 1;
         }
         // Strictly enforce local-only semantics for talkingWhileDisabled.
         if (!copy.isSelf) {
@@ -23,6 +32,9 @@ void ChannelMemberManager::UpsertMember(const MemberState& member) {
         const std::uint64_t preservedOrder = existing.joinOrder;
         existing = member;
         existing.joinOrder = preservedOrder;
+        if (existing.joinOrder >= nextJoinOrder_) {
+            nextJoinOrder_ = existing.joinOrder + 1;
+        }
         if (!existing.isSelf) {
             existing.talkingWhileDisabled = false;
         }

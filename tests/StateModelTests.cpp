@@ -71,14 +71,23 @@ int main() {
     CHECK(snap1.members[1].clientId == 10); // Alice preserved order
     CHECK(snap1.members[2].clientId == 11); // Bob preserved order
 
-    // Same-channel refresh preserves joinOrder of existing members even if SDK returns reverse order.
+    // Same-channel refresh preserves joinOrder of existing members even if SDK returns reverse order,
+    // AND advances nextJoinOrder_ so newly arriving joiners (even with lower clientIds) append at the end!
     store.UpdateMemberTalkStatus(1, 12, false, false);
-    store.SetChannelSnapshot(1, 100, "Lobby", { charlie, bob1, self1 });
+    MemberState daveNewLowId{ 5, "DaveNew", "", 0, false, false, false, TriState::False, TriState::False, TriState::False };
+    store.SetChannelSnapshot(1, 100, "Lobby", { daveNewLowId, charlie, bob1, self1 });
     snap1 = store.GetSnapshot();
-    CHECK(snap1.members.size() == 3);
+    CHECK(snap1.members.size() == 4);
     CHECK(snap1.members[0].clientId == 10); // Alice still first
     CHECK(snap1.members[1].clientId == 11); // Bob still second
     CHECK(snap1.members[2].clientId == 12); // Charlie still third
+    CHECK(snap1.members[3].clientId == 5);  // Newly discovered Dave appended fourth (not first!)
+
+    MemberState eveNewLowestId{ 3, "EveAfterRefresh", "", 0, false, false, false, TriState::False, TriState::False, TriState::False };
+    store.UpsertChannelMember(1, eveNewLowestId);
+    snap1 = store.GetSnapshot();
+    CHECK(snap1.members.size() == 5);
+    CHECK(snap1.members[4].clientId == 3);  // Subsequent UpsertChannelMember also appends fifth!
 
     // Channel switch clears stale speaking state.
     store.UpdateMemberTalkStatus(1, 10, true, false);
@@ -256,6 +265,102 @@ int main() {
     store.SetChannelSnapshot(4, 401, "Other", { MemberState{ 40, "Streamer" } });
     CHECK(!store.GetSnapshot().hasRecordingMember);
     store.SetConnectionDisconnected(4);
+
+    // Exhaustive combinatorial layout & non-overlap matrix:
+    // All 81 (3^4) TriState combinations of (inputMuted, outputMuted, outputOnlyMuted, isRecording)
+    // across multiple DPIs, modes (normal, ultra-compact, super-compact, edit mode), extreme narrow width
+    // (widthPx=120 + avatarSizePx=48 + fontSizePt=18), and RTL/UTF-8 nicknames.
+    const TriState triValues[3] = { TriState::Unknown, TriState::False, TriState::True };
+    const UINT dpis[5] = { 72, 96, 120, 144, 192 };
+
+    Settings extremeNarrow = Settings::Defaults();
+    extremeNarrow.widthPx = 120;
+    extremeNarrow.rowHeightPx = 54;
+    extremeNarrow.avatarSizePx = 48;
+    extremeNarrow.fontSizePt = 18;
+    extremeNarrow.showChannelName = true;
+    extremeNarrow.showServerName = true;
+    extremeNarrow.showMemberCount = true;
+    extremeNarrow.Validate();
+
+    Settings ultraCompactCfg = Settings::Defaults();
+    ultraCompactCfg.compactMode = true;
+
+    const Settings configs[4] = { respSettings, ultraCompactCfg, superSettings, extremeNarrow };
+    const char* testNames[3] = { "A", "کاربر_استریمر_تست", "Commander_Very_Long_Username_1234567890" };
+
+    for (const auto& cfg : configs) {
+        for (UINT dpi : dpis) {
+            for (int editIdx = 0; editIdx < 2; ++editIdx) {
+                const bool isEdit = (editIdx == 1);
+                for (int ni = 0; ni < 3; ++ni) {
+                    for (TriState inM : triValues) {
+                        for (TriState outM : triValues) {
+                            for (TriState outOnlyM : triValues) {
+                                for (TriState recS : triValues) {
+                                    MemberState m{ 77, testNames[ni], "", 1, true, false, false,
+                                                   inM, outM, outOnlyM, recS };
+                                    OverlaySnapshot s;
+                                    s.connected   = true;
+                                    s.inChannel   = true;
+                                    s.serverName  = "TestServer";
+                                    s.channelName = "کانال صوتی";
+                                    s.members     = { m };
+
+                                    const auto layIdle = ComputeOverlayLayout(s, cfg, dpi, isEdit);
+                                    CHECK(layIdle.width > 0.0f);
+                                    CHECK(layIdle.height > 0.0f);
+                                    CHECK(layIdle.rows.size() == 1);
+
+                                    const auto& row = layIdle.rows[0];
+                                    CHECK(row.rowRect.left >= 0.0f);
+                                    CHECK(row.rowRect.right <= layIdle.width + 0.01f);
+                                    CHECK(row.rowRect.bottom <= layIdle.height + 0.01f);
+                                    CHECK(row.avatarRect.left >= row.rowRect.left - 0.01f);
+                                    CHECK(row.avatarRect.right <= row.textRect.left + 0.01f);
+                                    CHECK(row.textRect.left <= row.textRect.right + 0.01f);
+
+                                    float rightBound = row.rowRect.right;
+                                    if (recS == TriState::True) {
+                                        CHECK(row.isRecording);
+                                        CHECK(row.recordingDotRect.Width() >= 4.0f);
+                                        CHECK(row.recordingDotRect.right <= row.rowRect.right + 0.01f);
+                                        rightBound = row.recordingDotRect.left;
+                                    } else {
+                                        CHECK(!row.isRecording);
+                                        CHECK(row.recordingDotRect.Width() == 0.0f);
+                                    }
+
+                                    if (row.iconCount >= 1) {
+                                        CHECK(row.statusIconRect.Width() >= 8.0f);
+                                        CHECK(row.statusIconRect.right <= rightBound + 0.01f);
+                                        rightBound = row.statusIconRect.left;
+                                    }
+                                    if (row.iconCount >= 2) {
+                                        CHECK(row.secondaryIconRect.Width() >= 8.0f);
+                                        CHECK(row.secondaryIconRect.right <= rightBound + 0.01f);
+                                        rightBound = row.secondaryIconRect.left;
+                                    }
+                                    // Strict non-overlap: textRect must never cross into any icon or recording dot!
+                                    CHECK(row.textRect.right <= rightBound + 0.01f);
+
+                                    // Zero horizontal width jitter when toggling speaking or talkingWhileDisabled!
+                                    s.members[0].isSpeaking = true;
+                                    const auto laySpeak = ComputeOverlayLayout(s, cfg, dpi, isEdit);
+                                    CHECK(laySpeak.width == layIdle.width);
+
+                                    s.members[0].isSpeaking = false;
+                                    s.members[0].talkingWhileDisabled = true;
+                                    const auto layDisabledTalk = ComputeOverlayLayout(s, cfg, dpi, isEdit);
+                                    CHECK(layDisabledTalk.width == layIdle.width);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     // Initials & deterministic fallback colors
     CHECK(BuildInitials("Alice Smith") == L"AS");

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(TS3VoiceOverlay VERSION 1.2.0 LANGUAGES CXX)
+project(TS3VoiceOverlay VERSION 1.2.1 LANGUAGES CXX)
 
 if(NOT WIN32)
     message(FATAL_ERROR "TS3VoiceOverlay is a Windows-only TeamSpeak 3 Client Plugin.")
@@ -145,4 +145,50 @@ if(TS3VO_BUILD_TESTS)
     target_link_libraries(ts3vo_game_detection_tests PRIVATE ts3vo_logic)
     ts3vo_configure_warnings(ts3vo_game_detection_tests)
     add_test(NAME GameDetectionTests COMMAND ts3vo_game_detection_tests)
+
+    add_executable(ts3vo_teamspeak_events_tests
+        tests/TeamSpeakEventsTests.cpp
+        src/teamspeak/TeamSpeakApiAdapter.cpp
+        src/teamspeak/ConnectionEvents.cpp
+        src/teamspeak/ClientEvents.cpp
+        src/teamspeak/TalkEvents.cpp
+        src/teamspeak/AvatarProvider.cpp
+    )
+    target_include_directories(ts3vo_teamspeak_events_tests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
+        "${TS3_SDK_DIR}/include"
+        "${TS3_SDK_DIR}/src"
+        "${NLOHMANN_JSON_DIR}"
+    )
+    target_link_libraries(ts3vo_teamspeak_events_tests PRIVATE ts3vo_logic)
+    ts3vo_configure_warnings(ts3vo_teamspeak_events_tests)
+    add_test(NAME TeamSpeakEventsTests COMMAND ts3vo_teamspeak_events_tests)
+
+    add_executable(ts3vo_overlay_ui_tests
+        tests/OverlayUiAndRenderTests.cpp
+        src/overlay/OverlayRenderer.cpp
+        src/overlay/OverlayInput.cpp
+        src/overlay/OverlayWindow.cpp
+        src/overlay/SettingsWindow.cpp
+    )
+    target_include_directories(ts3vo_overlay_ui_tests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
+        "${NLOHMANN_JSON_DIR}"
+    )
+    target_link_libraries(ts3vo_overlay_ui_tests PRIVATE
+        ts3vo_logic
+        d2d1
+        dwrite
+        windowscodecs
+        ole32
+        comctl32
+        comdlg32
+        dwmapi
+        user32
+        gdi32
+        shell32
+        advapi32
+    )
+    ts3vo_configure_warnings(ts3vo_overlay_ui_tests)
+    add_test(NAME OverlayUiAndRenderTests COMMAND ts3vo_overlay_ui_tests)
 endif()

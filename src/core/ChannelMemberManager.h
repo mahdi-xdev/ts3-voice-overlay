@@ -12,6 +12,7 @@ namespace ts3vo {
 class ChannelMemberManager {
 public:
     void Clear();
+    void AdvanceJoinOrderPast(std::uint64_t order);
     void UpsertMember(const MemberState& member);
     bool RemoveMember(std::uint16_t clientId);
 

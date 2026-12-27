@@ -26,7 +26,7 @@ void ClientEvents::RebuildCurrentChannel(std::uint64_t handlerId, anyID localCli
 
 void ClientEvents::OnClientChannelChanged(std::uint64_t handlerId,
                                           anyID clientId,
-                                          std::uint64_t oldChannelId,
+                                          std::uint64_t /*oldChannelId*/,
                                           std::uint64_t newChannelId,
                                           int visibility) {
     std::uint16_t localClientId = 0;
@@ -56,22 +56,12 @@ void ClientEvents::OnClientChannelChanged(std::uint64_t handlerId,
         return;
     }
 
-    if (visibility == LEAVE_VISIBILITY && state_.IsMemberInCurrentChannel(handlerId, clientId)) {
-        state_.RemoveChannelMember(handlerId, clientId);
-        return;
-    }
-
-    if (oldChannelId == myChannelId && newChannelId != myChannelId) {
-        state_.RemoveChannelMember(handlerId, clientId);
-        return;
-    }
-
-    if (newChannelId == myChannelId && myChannelId != 0) {
+    if (visibility != LEAVE_VISIBILITY && newChannelId == myChannelId && myChannelId != 0) {
         state_.UpsertChannelMember(handlerId, api_.BuildMemberState(handlerId, clientId, localClientId));
         return;
     }
 
-    if (newChannelId == 0 && state_.IsMemberInCurrentChannel(handlerId, clientId)) {
+    if (state_.IsMemberInCurrentChannel(handlerId, clientId)) {
         state_.RemoveChannelMember(handlerId, clientId);
     }
 }
@@ -87,7 +77,7 @@ void ClientEvents::OnUpdateClient(std::uint64_t handlerId, anyID clientId) {
     }
 
     const bool isSelf = (clientId == localClientId);
-    const std::string nickname = api_.GetClientNickname(handlerId, clientId);
+    const std::string nickname = api_.GetClientNickname(handlerId, clientId, isSelf);
     if (!nickname.empty()) {
         state_.UpdateMemberNickname(handlerId, clientId, nickname);
     }
@@ -101,7 +91,7 @@ void ClientEvents::OnUpdateClient(std::uint64_t handlerId, anyID clientId) {
     state_.UpdateMemberRecording(handlerId, clientId, recording);
 }
 
-void ClientEvents::OnClientSelfVariableUpdate(std::uint64_t handlerId, int flag) {
+void ClientEvents::OnClientSelfVariableUpdate(std::uint64_t handlerId, int flag, const char* newValue) {
     switch (flag) {
         case CLIENT_NICKNAME:
         case CLIENT_INPUT_MUTED:
@@ -129,6 +119,16 @@ void ClientEvents::OnClientSelfVariableUpdate(std::uint64_t handlerId, int flag)
     }
 
     OnUpdateClient(handlerId, localClientId);
+
+    // If the SDK delivered an immediate newValue for CLIENT_IS_RECORDING before the server echoed
+    // back to the visible client cache, apply it directly so the privacy dot reacts with zero lag.
+    if (flag == CLIENT_IS_RECORDING && newValue) {
+        if (newValue[0] == '1' && newValue[1] == '\0') {
+            state_.UpdateMemberRecording(handlerId, localClientId, TriState::True);
+        } else if (newValue[0] == '0' && newValue[1] == '\0') {
+            state_.UpdateMemberRecording(handlerId, localClientId, TriState::False);
+        }
+    }
 }
 
 void ClientEvents::OnClientDisplayNameChanged(std::uint64_t handlerId, anyID clientId, const char* displayName) {
@@ -143,6 +143,18 @@ void ClientEvents::OnClientDisplayNameChanged(std::uint64_t handlerId, anyID cli
             state_.UpdateMemberNickname(handlerId, clientId, fallback);
         }
     }
+}
+
+void ClientEvents::OnChannelSubscribed(std::uint64_t handlerId, std::uint64_t channelId) {
+    if (channelId == 0) {
+        return;
+    }
+    std::uint16_t localClientId = 0;
+    std::uint64_t myChannelId   = 0;
+    if (!state_.GetConnectionContext(handlerId, localClientId, myChannelId) || myChannelId != channelId) {
+        return;
+    }
+    RebuildCurrentChannel(handlerId, localClientId, myChannelId);
 }
 
 } // namespace ts3vo

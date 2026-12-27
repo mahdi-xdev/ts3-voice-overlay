@@ -140,6 +140,10 @@ void OverlayRenderer::ReleaseTextFormats() {
     statusFormat_.Reset();
     initialsFormat_.Reset();
     footerFormat_.Reset();
+    measureNormalFormat_.Reset();
+    measureSemiBoldFormat_.Reset();
+    cachedMeasureNormalPx_   = 0.0f;
+    cachedMeasureSemiBoldPx_ = 0.0f;
     cachedFontScale_ = 0.0f;
     cachedFontPt_    = 0;
     cachedAvatarPx_  = 0;
@@ -149,26 +153,33 @@ float OverlayRenderer::MeasureTextWidth(std::wstring_view text, float fontSizePx
     if (text.empty() || !EnsureFactories() || !dwriteFactory_) {
         return 0.0f;
     }
-    Microsoft::WRL::ComPtr<IDWriteTextFormat> fmt;
-    const HRESULT hrFmt = dwriteFactory_->CreateTextFormat(
-        L"Segoe UI",
-        nullptr,
-        semiBold ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL,
-        DWRITE_FONT_STYLE_NORMAL,
-        DWRITE_FONT_STRETCH_NORMAL,
-        (std::max)(7.0f, fontSizePx),
-        L"en-us",
-        fmt.GetAddressOf());
-    if (FAILED(hrFmt) || !fmt) {
-        return 0.0f;
+    const float clampedPx = (std::max)(7.0f, fontSizePx);
+    auto& cachedFmt = semiBold ? measureSemiBoldFormat_ : measureNormalFormat_;
+    float& cachedPx = semiBold ? cachedMeasureSemiBoldPx_ : cachedMeasureNormalPx_;
+    if (!cachedFmt || std::abs(cachedPx - clampedPx) >= 0.01f) {
+        cachedFmt.Reset();
+        const HRESULT hrFmt = dwriteFactory_->CreateTextFormat(
+            L"Segoe UI",
+            nullptr,
+            semiBold ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL,
+            DWRITE_FONT_STYLE_NORMAL,
+            DWRITE_FONT_STRETCH_NORMAL,
+            clampedPx,
+            L"en-us",
+            cachedFmt.GetAddressOf());
+        if (FAILED(hrFmt) || !cachedFmt) {
+            cachedPx = 0.0f;
+            return 0.0f;
+        }
+        cachedFmt->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+        cachedPx = clampedPx;
     }
-    fmt->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
 
     Microsoft::WRL::ComPtr<IDWriteTextLayout> layout;
     const HRESULT hrLay = dwriteFactory_->CreateTextLayout(
         text.data(),
         static_cast<UINT32>(text.size()),
-        fmt.Get(),
+        cachedFmt.Get(),
         4096.0f,
         128.0f,
         layout.GetAddressOf());
@@ -891,21 +902,21 @@ bool OverlayRenderer::Render(HWND hwnd,
                     const bool anyKnown = (member.inputMuted != TriState::Unknown ||
                                            member.outputMuted != TriState::Unknown ||
                                            member.outputOnlyMuted != TriState::Unknown);
+                    const D2D1_COLOR_F micColor = highlightSelfDisabled ? palette.talkingDisabled : palette.micMuted;
                     if (!anyKnown) {
                         DrawUnknownIcon(renderTarget_.Get(), row.statusIconRect, palette.textMuted, s);
                     } else if (member.outputMuted == TriState::True) {
                         DrawHeadphoneIcon(renderTarget_.Get(), row.statusIconRect, palette.outputMuted, true, false, s);
                         if (member.inputMuted == TriState::True && row.iconCount >= 2) {
-                            DrawMicIcon(renderTarget_.Get(), row.secondaryIconRect, palette.micMuted, true, s);
+                            DrawMicIcon(renderTarget_.Get(), row.secondaryIconRect, micColor, true, s);
                         }
                     } else if (member.outputOnlyMuted == TriState::True) {
                         DrawHeadphoneIcon(renderTarget_.Get(), row.statusIconRect, palette.outputOnlyMuted, true, true, s);
                         if (member.inputMuted == TriState::True && row.iconCount >= 2) {
-                            DrawMicIcon(renderTarget_.Get(), row.secondaryIconRect, palette.micMuted, true, s);
+                            DrawMicIcon(renderTarget_.Get(), row.secondaryIconRect, micColor, true, s);
                         }
                     } else if (member.inputMuted == TriState::True) {
-                        DrawMicIcon(renderTarget_.Get(), row.statusIconRect,
-                                    highlightSelfDisabled ? palette.talkingDisabled : palette.micMuted, true, s);
+                        DrawMicIcon(renderTarget_.Get(), row.statusIconRect, micColor, true, s);
                     }
                 }
 

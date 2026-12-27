@@ -186,15 +186,17 @@ bool SettingsWindow::ShowOrFocus(HINSTANCE instance,
     }
 
     dpi_ = static_cast<int>(win32::GetDpiForMonitorSafe(MonitorFromPoint({ 0, 0 }, MONITOR_DEFAULTTOPRIMARY)));
-    const int w = S(580);
-    const int h = S(560);
+    const DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+    RECT winRc{ 0, 0, S(564), S(534) };
+    AdjustWindowRectEx(&winRc, style, FALSE, 0);
+    const int w = winRc.right - winRc.left;
+    const int h = winRc.bottom - winRc.top;
 
     RECT work{};
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
     const int x = work.left + ((work.right - work.left) - w) / 2;
     const int y = work.top + ((work.bottom - work.top) - h) / 2;
 
-    const DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
     hwnd_ = CreateWindowExW(
         0,
         kSettingsWindowClass,
@@ -409,7 +411,7 @@ void SettingsWindow::BuildControls() {
     AddControl(L"STATIC", L"Font size (pt, 8-18):", 0, 0, px, py + 114, 165, 20, -1, 1);
     AddControl(L"EDIT", L"11", ES_NUMBER | WS_BORDER, 0, px + 170, py + 111, 80, 24, IDC_EDT_FONT_SIZE, 1);
 
-    AddControl(L"STATIC", L"Accent hex (#RRGGBB):", 0, 0, px + 275, py + 114, 160, 20, -1, 1);
+    AddControl(L"STATIC", L"Accent hex (#RRGGBB):", 0, 0, px + 275, py + 114, 146, 20, -1, 1);
     AddControl(L"EDIT", L"#22C55E", WS_BORDER, 0, px + 425, py + 111, 85, 24, IDC_EDT_ACCENT, 1);
 
     AddControl(L"STATIC", L"Theme preset:", 0, 0, px, py + 150, 120, 20, -1, 1);
@@ -499,7 +501,7 @@ void SettingsWindow::BuildControls() {
     AddControl(L"BUTTON", strings::kBtnRefreshProcesses, BS_PUSHBUTTON, 0, px + 276, py + 289, 110, 26, IDC_BTN_REFRESH_PROCS, 4);
     AddControl(L"BUTTON", L"Add", BS_PUSHBUTTON, 0, px + 394, py + 289, 108, 26, IDC_BTN_ADD_RUNNING, 4);
 
-    AddControl(L"STATIC", strings::kGameNotConfiguredHint, 0, 0, px, py + 326, 502, 64, IDC_LBL_GAME_HINT, 4);
+    AddControl(L"STATIC", strings::kGameNotConfiguredHint, 0, 0, px, py + 322, 502, 76, IDC_LBL_GAME_HINT, 4);
 
     // ------------------------------------------------------------------ Tab 5: About / Diagnostics
     AddControl(L"EDIT", L"", ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL | WS_BORDER,

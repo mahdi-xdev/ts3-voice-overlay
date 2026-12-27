@@ -88,6 +88,7 @@ private:
     LRESULT HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam);
 
     void UpdateCursorForZone(OverlayHitZone zone) const;
+    void CancelActiveDrag();
     void CommitDragOrResize(bool finalCommit);
 
     HWND                  hwnd_            = nullptr;

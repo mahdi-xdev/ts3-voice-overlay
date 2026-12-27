@@ -69,6 +69,7 @@ bool OverlayWindow::Create(HINSTANCE instance, Callbacks callbacks) {
 }
 
 void OverlayWindow::Destroy() {
+    CancelActiveDrag();
     UnregisterAllHotkeys();
     renderer_.Shutdown();
     if (hwnd_) {
@@ -82,9 +83,23 @@ void OverlayWindow::Destroy() {
     visible_ = false;
 }
 
+void OverlayWindow::CancelActiveDrag() {
+    if (isDragging_) {
+        isDragging_ = false;
+        drag_.End();
+        if (hwnd_ && GetCapture() == hwnd_) {
+            ReleaseCapture();
+        }
+    }
+    hoverZone_ = OverlayHitZone::None;
+}
+
 void OverlayWindow::ApplyWindowStyles(const Settings& settings, bool editMode) {
     if (!hwnd_) {
         return;
+    }
+    if (!editMode) {
+        CancelActiveDrag();
     }
 
     LONG_PTR exStyle = GetWindowLongPtrW(hwnd_, GWL_EXSTYLE);
@@ -113,6 +128,9 @@ void OverlayWindow::ApplyWindowStyles(const Settings& settings, bool editMode) {
 void OverlayWindow::SetVisible(bool show) {
     if (!hwnd_) {
         return;
+    }
+    if (!show) {
+        CancelActiveDrag();
     }
     visible_ = show;
     ShowWindow(hwnd_, show ? SW_SHOWNOACTIVATE : SW_HIDE);
@@ -338,16 +356,45 @@ void OverlayWindow::CommitDragOrResize(bool finalCommit) {
         pxH = (std::max)(1, static_cast<int>(std::lround(lastLayout_.height)));
     }
 
-    const RECT clamped = win32::ClampRectToWorkArea(RECT{ newX, newY, newX + pxW, newY + pxH }, monDesc.workRect);
+    const bool isMoveDrag = (drag_.Zone() == OverlayHitZone::DragBody);
+    int targetX = newX;
+    int targetY = newY;
+    if (!isMoveDrag && scratchSettings_.anchor != OverlayAnchor::Custom) {
+        const RECT work   = monDesc.workRect;
+        const int  margin = static_cast<int>(std::lround(12.0f * lastLayout_.scale));
+        switch (scratchSettings_.anchor) {
+            case OverlayAnchor::TopLeft:
+                targetX = work.left + margin;
+                targetY = work.top + margin;
+                break;
+            case OverlayAnchor::TopRight:
+                targetX = work.right - pxW - margin;
+                targetY = work.top + margin;
+                break;
+            case OverlayAnchor::BottomLeft:
+                targetX = work.left + margin;
+                targetY = work.bottom - pxH - margin;
+                break;
+            case OverlayAnchor::BottomRight:
+                targetX = work.right - pxW - margin;
+                targetY = work.bottom - pxH - margin;
+                break;
+            case OverlayAnchor::Custom:
+                break;
+        }
+    }
+
+    const RECT clamped = win32::ClampRectToWorkArea(RECT{ targetX, targetY, targetX + pxW, targetY + pxH }, monDesc.workRect);
     currentRect_ = clamped;
 
-    const int availX = (std::max)(1, static_cast<int>((monDesc.workRect.right - monDesc.workRect.left) - pxW));
-    const int availY = (std::max)(1, static_cast<int>((monDesc.workRect.bottom - monDesc.workRect.top) - pxH));
-
-    scratchSettings_.anchor            = OverlayAnchor::Custom;
-    scratchSettings_.relativeX         = std::clamp(static_cast<double>(clamped.left - monDesc.workRect.left) / availX, 0.0, 1.0);
-    scratchSettings_.relativeY         = std::clamp(static_cast<double>(clamped.top - monDesc.workRect.top) / availY, 0.0, 1.0);
-    if (scratchSettings_.monitorMode != MonitorMode::FollowGameWindow) {
+    if (isMoveDrag || scratchSettings_.anchor == OverlayAnchor::Custom) {
+        const int availX = (std::max)(1, static_cast<int>((monDesc.workRect.right - monDesc.workRect.left) - pxW));
+        const int availY = (std::max)(1, static_cast<int>((monDesc.workRect.bottom - monDesc.workRect.top) - pxH));
+        scratchSettings_.anchor    = OverlayAnchor::Custom;
+        scratchSettings_.relativeX = std::clamp(static_cast<double>(clamped.left - monDesc.workRect.left) / availX, 0.0, 1.0);
+        scratchSettings_.relativeY = std::clamp(static_cast<double>(clamped.top - monDesc.workRect.top) / availY, 0.0, 1.0);
+    }
+    if (isMoveDrag && scratchSettings_.monitorMode != MonitorMode::FollowGameWindow) {
         scratchSettings_.monitorMode       = MonitorMode::SpecificMonitor;
         scratchSettings_.monitorDeviceName = monDesc.deviceName;
     }

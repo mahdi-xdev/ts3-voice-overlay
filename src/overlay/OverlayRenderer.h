@@ -10,6 +10,7 @@
 #include <wincodec.h>
 #include <wrl/client.h>
 
+#include <cstdint>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -47,6 +48,12 @@ public:
                 bool editMode,
                 float pulsePhase,
                 int hoverZone);
+
+    const std::uint32_t* GetSurfacePixels(int& outWidth, int& outHeight) const {
+        outWidth  = surfaceW_;
+        outHeight = surfaceH_;
+        return static_cast<const std::uint32_t*>(dibBits_);
+    }
 
 private:
     bool EnsureFactories();
@@ -89,6 +96,10 @@ private:
     Microsoft::WRL::ComPtr<IDWriteTextFormat>   statusFormat_;
     Microsoft::WRL::ComPtr<IDWriteTextFormat>   initialsFormat_;
     Microsoft::WRL::ComPtr<IDWriteTextFormat>   footerFormat_;
+    float                                       cachedMeasureNormalPx_   = 0.0f;
+    float                                       cachedMeasureSemiBoldPx_ = 0.0f;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat>   measureNormalFormat_;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat>   measureSemiBoldFormat_;
 
     // 32-bit top-down premultiplied BGRA DIB surface
     HDC     memDc_        = nullptr;

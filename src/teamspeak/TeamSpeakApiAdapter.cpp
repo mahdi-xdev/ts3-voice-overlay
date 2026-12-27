@@ -146,7 +146,7 @@ std::vector<anyID> TeamSpeakApiAdapter::GetChannelClientIds(std::uint64_t handle
     return clients;
 }
 
-std::string TeamSpeakApiAdapter::GetClientNickname(std::uint64_t handlerId, anyID clientId) const {
+std::string TeamSpeakApiAdapter::GetClientNickname(std::uint64_t handlerId, anyID clientId, bool isSelf) const {
     if (!ready_ || handlerId == 0 || clientId == 0) {
         return {};
     }
@@ -162,6 +162,11 @@ std::string TeamSpeakApiAdapter::GetClientNickname(std::uint64_t handlerId, anyI
     }
 
     char* nick = nullptr;
+    if (isSelf && funcs_.getClientSelfVariableAsString) {
+        if (funcs_.getClientSelfVariableAsString(handlerId, CLIENT_NICKNAME, &nick) == ERROR_ok && nick) {
+            return FreeAndCopy(nick);
+        }
+    }
     if (funcs_.getClientVariableAsString(handlerId, clientId, CLIENT_NICKNAME, &nick) == ERROR_ok && nick) {
         return FreeAndCopy(nick);
     }
@@ -177,9 +182,14 @@ TriState TeamSpeakApiAdapter::GetClientIntTriState(std::uint64_t handlerId,
     }
 
     int value = -1;
-    unsigned int err = funcs_.getClientVariableAsInt(handlerId, clientId, flag, &value);
-    if (err != ERROR_ok && isSelf && funcs_.getClientSelfVariableAsInt) {
+    unsigned int err = ERROR_undefined;
+    // Prefer authoritative local self-variables first so onClientSelfVariableUpdateEvent never reads
+    // stale pre-round-trip server values; fall back to visible client cache if unavailable.
+    if (isSelf && funcs_.getClientSelfVariableAsInt) {
         err = funcs_.getClientSelfVariableAsInt(handlerId, flag, &value);
+    }
+    if (err != ERROR_ok && funcs_.getClientVariableAsInt) {
+        err = funcs_.getClientVariableAsInt(handlerId, clientId, flag, &value);
     }
     if (err != ERROR_ok) {
         return TriState::Unknown;
@@ -199,9 +209,12 @@ bool TeamSpeakApiAdapter::QueryClientTalking(std::uint64_t handlerId,
     }
 
     int talkFlag = STATUS_NOT_TALKING;
-    unsigned int err = funcs_.getClientVariableAsInt(handlerId, clientId, CLIENT_FLAG_TALKING, &talkFlag);
-    if (err != ERROR_ok && isSelf && funcs_.getClientSelfVariableAsInt) {
+    unsigned int err = ERROR_undefined;
+    if (isSelf && funcs_.getClientSelfVariableAsInt) {
         err = funcs_.getClientSelfVariableAsInt(handlerId, CLIENT_FLAG_TALKING, &talkFlag);
+    }
+    if (err != ERROR_ok && funcs_.getClientVariableAsInt) {
+        err = funcs_.getClientVariableAsInt(handlerId, clientId, CLIENT_FLAG_TALKING, &talkFlag);
     }
     if (err != ERROR_ok) {
         return false;
@@ -243,7 +256,7 @@ MemberState TeamSpeakApiAdapter::BuildMemberState(std::uint64_t handlerId,
     MemberState member;
     member.clientId = clientId;
     member.isSelf   = (clientId == localClientId && localClientId != 0);
-    member.nickname = GetClientNickname(handlerId, clientId);
+    member.nickname = GetClientNickname(handlerId, clientId, member.isSelf);
     if (member.nickname.empty()) {
         member.nickname = "Client #" + std::to_string(clientId);
     }

@@ -119,8 +119,12 @@ void StateStore::SetChannelSnapshot(std::uint64_t handlerId,
                 conn->members.UpsertMember(copy);
             }
         } else {
-            // Same channel refresh (e.g. subscription event): preserve joinOrder for still-present members.
+            // Same channel refresh (e.g. subscription event): preserve joinOrder for still-present members
+            // and advance nextJoinOrder_ past all existing orders so newly discovered joiners append cleanly.
             ChannelMemberManager refreshed;
+            for (const auto& prev : conn->members.Snapshot()) {
+                refreshed.AdvanceJoinOrderPast(prev.joinOrder);
+            }
             for (const auto& m : members) {
                 MemberState copy = m;
                 copy.isSelf = (copy.clientId == conn->localClientId);

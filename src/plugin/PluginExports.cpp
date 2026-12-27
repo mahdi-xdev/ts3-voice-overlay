@@ -289,10 +289,18 @@ PLUGINS_EXPORTDLL void ts3plugin_onTalkStatusChangeEvent(uint64 serverConnection
     });
 }
 
-PLUGINS_EXPORTDLL void ts3plugin_onClientSelfVariableUpdateEvent(uint64 serverConnectionHandlerID, int flag, const char*, const char*) {
+PLUGINS_EXPORTDLL void ts3plugin_onChannelSubscribeEvent(uint64 serverConnectionHandlerID, uint64 channelID) {
+    SafeCall("ts3plugin_onChannelSubscribeEvent", [&]() {
+        if (auto ctx = ts3vo::plugin::AcquireContext()) {
+            ctx->clientEvents.OnChannelSubscribed(serverConnectionHandlerID, channelID);
+        }
+    });
+}
+
+PLUGINS_EXPORTDLL void ts3plugin_onClientSelfVariableUpdateEvent(uint64 serverConnectionHandlerID, int flag, const char*, const char* newValue) {
     SafeCall("ts3plugin_onClientSelfVariableUpdateEvent", [&]() {
         if (auto ctx = ts3vo::plugin::AcquireContext()) {
-            ctx->clientEvents.OnClientSelfVariableUpdate(serverConnectionHandlerID, flag);
+            ctx->clientEvents.OnClientSelfVariableUpdate(serverConnectionHandlerID, flag, newValue);
         }
     });
 }
