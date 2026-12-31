@@ -39,12 +39,26 @@ struct MockClientVars {
     bool        varsUnavailable = false;
 };
 
+struct MockConnMetrics {
+    unsigned int pingErr       = ERROR_ok;
+    uint64       ping          = 35;
+    unsigned int totalLossErr  = ERROR_ok;
+    double       totalLoss     = 0.0;
+    unsigned int speechLossErr = ERROR_parameter_not_found;
+    double       speechLoss    = 0.0;
+    unsigned int s2cLossErr    = ERROR_parameter_not_found;
+    double       s2cLoss       = 0.0;
+    unsigned int c2sLossErr    = ERROR_parameter_not_found;
+    double       c2sLoss       = 0.0;
+};
+
 struct MockServerHandler {
     int                          connectStatus = STATUS_DISCONNECTED;
     std::string                  serverName;
     anyID                        localClientId = 0;
     std::map<uint64, std::string> channels;
     std::map<anyID, MockClientVars> serverClients; // Simulates server-echoed visible cache
+    MockConnMetrics              connMetrics;
 
     // Separate authoritative local self-variables (updated BEFORE server echo round-trip!)
     bool        enableSelfVars        = true;
@@ -255,6 +269,53 @@ unsigned int MockGetAvatar(uint64 scHandlerID, anyID clientID, char* result, siz
     return ERROR_ok;
 }
 
+unsigned int MockGetConnVarUInt64(uint64 scHandlerID, anyID clientID, size_t flag, uint64* result) {
+    auto it = g_env.handlers.find(scHandlerID);
+    if (it == g_env.handlers.end() || it->second.connectStatus != STATUS_CONNECTION_ESTABLISHED) {
+        return ERROR_not_connected;
+    }
+    if (clientID != it->second.localClientId) {
+        return ERROR_no_cached_connection_info;
+    }
+    if (flag == CONNECTION_PING) {
+        if (it->second.connMetrics.pingErr != ERROR_ok) return it->second.connMetrics.pingErr;
+        *result = it->second.connMetrics.ping;
+        return ERROR_ok;
+    }
+    return ERROR_parameter_not_found;
+}
+
+unsigned int MockGetConnVarDouble(uint64 scHandlerID, anyID clientID, size_t flag, double* result) {
+    auto it = g_env.handlers.find(scHandlerID);
+    if (it == g_env.handlers.end() || it->second.connectStatus != STATUS_CONNECTION_ESTABLISHED) {
+        return ERROR_not_connected;
+    }
+    if (clientID != it->second.localClientId) {
+        return ERROR_no_cached_connection_info;
+    }
+    const auto& cm = it->second.connMetrics;
+    switch (flag) {
+        case CONNECTION_PACKETLOSS_TOTAL:
+            if (cm.totalLossErr != ERROR_ok) return cm.totalLossErr;
+            *result = cm.totalLoss;
+            return ERROR_ok;
+        case CONNECTION_PACKETLOSS_SPEECH:
+            if (cm.speechLossErr != ERROR_ok) return cm.speechLossErr;
+            *result = cm.speechLoss;
+            return ERROR_ok;
+        case CONNECTION_SERVER2CLIENT_PACKETLOSS_TOTAL:
+            if (cm.s2cLossErr != ERROR_ok) return cm.s2cLossErr;
+            *result = cm.s2cLoss;
+            return ERROR_ok;
+        case CONNECTION_CLIENT2SERVER_PACKETLOSS_TOTAL:
+            if (cm.c2sLossErr != ERROR_ok) return cm.c2sLossErr;
+            *result = cm.c2sLoss;
+            return ERROR_ok;
+        default:
+            return ERROR_parameter_not_found;
+    }
+}
+
 TS3Functions BuildMockFunctions() {
     TS3Functions f{};
     f.freeMemory                          = MockFreeMemory;
@@ -272,6 +333,8 @@ TS3Functions BuildMockFunctions() {
     f.getClientSelfVariableAsString       = MockGetClientSelfVarStr;
     f.getClientVariableAsInt              = MockGetClientVarInt;
     f.getClientSelfVariableAsInt          = MockGetClientSelfVarInt;
+    f.getConnectionVariableAsUInt64       = MockGetConnVarUInt64;
+    f.getConnectionVariableAsDouble       = MockGetConnVarDouble;
     f.getAvatar                           = MockGetAvatar;
     return f;
 }
@@ -422,14 +485,53 @@ int main() {
     clientEvents.OnClientDisplayNameChanged(1, 5, "CustomBuddyName");
     CHECK(store.GetSnapshot().members[1].nickname == "CustomBuddyName");
 
+    // 9. Self connection health metrics:
+    // Healthy initially -> Warning on packet loss -> Remote OnConnectionInfo ignored ->
+    // Glitch 1e21 rejected -> Fallback to S2C/C2S probabilities -> Cleared on STATUS_CONNECTING.
+    CHECK(store.GetSnapshot().connectionHealth.level == ConnectionHealthLevel::Normal);
+
+    h1.connMetrics.totalLoss = 3.8;
+    h1.connMetrics.ping      = 52;
+    connEvents.OnConnectionInfo(1, 5); // Remote client -> ignored!
+    CHECK(!store.GetSnapshot().connectionHealth.IsAlert());
+    connEvents.OnConnectionInfo(1, 10); // Own client -> refreshed immediately!
+    snap = store.GetSnapshot();
+    CHECK(snap.connectionHealth.level == ConnectionHealthLevel::Warning);
+    CHECK(snap.connectionHealth.lossWarning);
+    CHECK(FormatConnectionAlertText(snap.connectionHealth) == L"PL 3.8%");
+
+    // Glitch totalLoss (1e21) falls back cleanly to speech packet loss (6.2% -> Critical)!
+    h1.connMetrics.totalLoss     = 1e21;
+    h1.connMetrics.speechLossErr = ERROR_ok;
+    h1.connMetrics.speechLoss    = 6.2;
+    connEvents.RefreshSelfConnectionHealth(1);
+    snap = store.GetSnapshot();
+    CHECK(snap.connectionHealth.level == ConnectionHealthLevel::Critical);
+    CHECK(FormatConnectionAlertText(snap.connectionHealth) == L"PL 6.2%");
+
+    // Fallback to S2C / C2S probabilities (0.045 -> 4.5%) when TOTAL & SPEECH unavailable.
+    h1.connMetrics.totalLossErr  = ERROR_parameter_not_found;
+    h1.connMetrics.speechLossErr = ERROR_parameter_not_found;
+    h1.connMetrics.s2cLossErr    = ERROR_ok;
+    h1.connMetrics.s2cLoss       = 0.015;
+    h1.connMetrics.c2sLossErr    = ERROR_ok;
+    h1.connMetrics.c2sLoss       = 0.045;
+    h1.connMetrics.ping          = 160;
+    connEvents.RefreshSelfConnectionHealth(1);
+    snap = store.GetSnapshot();
+    CHECK(snap.connectionHealth.level == ConnectionHealthLevel::Warning);
+    CHECK(snap.connectionHealth.lossWarning && snap.connectionHealth.pingWarning);
+    CHECK(FormatConnectionAlertText(snap.connectionHealth) == L"4.5% \u00B7 160ms");
+
     connEvents.OnConnectStatusChanged(1, STATUS_CONNECTING, ERROR_ok);
     snap = store.GetSnapshot();
     CHECK(!snap.connected);
     CHECK(snap.members.empty());
     CHECK(!snap.hasRecordingMember);
     CHECK(!snap.hasSpeakingMember);
+    CHECK(snap.connectionHealth.level == ConnectionHealthLevel::Unknown);
 
-    // 9. Strict TS3 freeMemory balance check (zero leaked SDK buffers!).
+    // 10. Strict TS3 freeMemory balance check (zero leaked SDK buffers!).
     CHECK(g_env.allocCount > 0);
     CHECK(g_env.allocCount == g_env.freeCount);
 

@@ -56,8 +56,13 @@ struct Settings {
     bool        showMemberCount     = false;
     bool        showChannelName     = false;
     bool        showServerName      = false;
-    bool        showDisconnectedUi  = true;
-    bool        sortSpeakingFirst   = true;
+    bool        showDisconnectedUi     = true;
+    bool        sortSpeakingFirst      = true;
+    bool        showConnectionWarning  = true; // Shows signal/PL/ping badge only when degraded
+    int         pingWarningMs          = 120;
+    int         pingCriticalMs         = 200;
+    double      packetLossWarningPct   = 2.0;
+    double      packetLossCriticalPct  = 5.0;
 
     // Appearance (compact, responsive auto-sizing up to 10 visible members)
     int         opacityPercent      = 85;

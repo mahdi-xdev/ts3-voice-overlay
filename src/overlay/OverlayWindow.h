@@ -32,6 +32,7 @@ public:
         std::function<void()>                        onDisplayChanged;
         std::function<void()>                        onProcessScanTimer;
         std::function<void()>                        onAnimationTimer;
+        std::function<void()>                        onConnectionHealthTimer;
         std::function<void()>                        onShutdownRequested;
     };
 
@@ -79,8 +80,9 @@ public:
     static constexpr UINT kMsgOpenSettings     = WM_APP + 4;
     static constexpr UINT kMsgShutdown         = WM_APP + 5;
 
-    static constexpr UINT_PTR kTimerProcessScan = 1;
-    static constexpr UINT_PTR kTimerAnimation   = 2;
+    static constexpr UINT_PTR kTimerProcessScan      = 1;
+    static constexpr UINT_PTR kTimerAnimation        = 2;
+    static constexpr UINT_PTR kTimerConnectionHealth = 3;
 
 private:
     static LRESULT CALLBACK WindowProcSetup(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);

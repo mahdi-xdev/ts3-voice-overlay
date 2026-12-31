@@ -6,6 +6,7 @@
 #include <teamspeak/public_definitions.h>
 #include <ts3_functions.h>
 
+#include <atomic>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -34,6 +35,13 @@ public:
     bool QueryClientTalking(std::uint64_t handlerId, anyID clientId, bool isSelf, bool& outTalkingWhileDisabled) const;
     std::string GetAvatarCachePath(std::uint64_t handlerId, anyID clientId) const;
 
+    bool QuerySelfConnectionMetrics(std::uint64_t handlerId,
+                                    anyID localClientId,
+                                    bool& outHasPing,
+                                    std::uint64_t& outPingMs,
+                                    bool& outHasPacketLoss,
+                                    double& outPacketLossPct) const;
+
     MemberState BuildMemberState(std::uint64_t handlerId, anyID clientId, anyID localClientId) const;
     bool BuildConnectionSnapshot(std::uint64_t handlerId,
                                  std::string& outServerName,
@@ -47,8 +55,9 @@ public:
 private:
     std::string FreeAndCopy(char* ts3String) const;
 
-    TS3Functions funcs_{};
-    bool         ready_ = false;
+    TS3Functions              funcs_{};
+    bool                      ready_ = false;
+    mutable std::atomic<bool> loggedConnMetricsOnce_{ false };
 };
 
 } // namespace ts3vo

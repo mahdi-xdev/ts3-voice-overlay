@@ -599,6 +599,64 @@ void OverlayRenderer::DrawUnknownIcon(ID2D1RenderTarget* rt, const RectF& box, D
     rt->DrawLine(D2D1::Point2F(cx - r * 0.45f, cy), D2D1::Point2F(cx + r * 0.45f, cy), brush.Get(), (std::max)(1.0f, 1.2f * scale));
 }
 
+void OverlayRenderer::DrawSignalAlertIcon(ID2D1RenderTarget* rt,
+                                          const RectF& box,
+                                          D2D1_COLOR_F activeColor,
+                                          ConnectionHealthLevel level,
+                                          bool withShadow,
+                                          float scale) {
+    Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush;
+    if (FAILED(rt->CreateSolidColorBrush(activeColor, brush.GetAddressOf())) || !brush) {
+        return;
+    }
+
+    // 3 ascending network signal bars (intentionally distinct from the solid red recording circle).
+    const float w   = (std::max)(6.0f, box.Width());
+    const float h   = (std::max)(6.0f, box.Height());
+    const float gap = (std::max)(1.0f, w * 0.14f);
+    const float barW = (w - gap * 2.0f) / 3.0f;
+    const float baseBottom = box.bottom - h * 0.08f;
+    const float barHeights[3] = { h * 0.34f, h * 0.60f, h * 0.86f };
+    const int litBars = (level == ConnectionHealthLevel::Critical) ? 1 : 2;
+    const float radius = (std::max)(0.6f, barW * 0.28f);
+
+    if (withShadow) {
+        const float pad = (std::max)(0.8f, 1.0f * scale);
+        brush->SetColor(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.82f));
+        for (int i = 0; i < 3; ++i) {
+            const float x0 = box.left + static_cast<float>(i) * (barW + gap);
+            const float y0 = baseBottom - barHeights[i];
+            rt->FillRoundedRectangle(
+                D2D1::RoundedRect(D2D1::RectF(x0 - pad * 0.4f, y0 - pad * 0.4f, x0 + barW + pad * 0.7f, baseBottom + pad * 0.7f),
+                                  radius, radius),
+                brush.Get());
+        }
+    }
+
+    for (int i = 0; i < 3; ++i) {
+        const float x0 = box.left + static_cast<float>(i) * (barW + gap);
+        const float y0 = baseBottom - barHeights[i];
+        if (i < litBars) {
+            brush->SetColor(activeColor);
+        } else {
+            brush->SetColor(D2D1::ColorF(activeColor.r, activeColor.g, activeColor.b, 0.28f));
+        }
+        rt->FillRoundedRectangle(
+            D2D1::RoundedRect(D2D1::RectF(x0, y0, x0 + barW, baseBottom), radius, radius),
+            brush.Get());
+    }
+
+    // Subtle slash across the top-right bar on Critical loss/ping so severity reads even without color vision.
+    if (level == ConnectionHealthLevel::Critical) {
+        const float stroke = (std::max)(1.1f, 1.3f * scale);
+        brush->SetColor(activeColor);
+        rt->DrawLine(
+            D2D1::Point2F(box.left + w * 0.56f, box.top + h * 0.08f),
+            D2D1::Point2F(box.right - w * 0.02f, box.top + h * 0.50f),
+            brush.Get(), stroke);
+    }
+}
+
 void OverlayRenderer::DrawGearIcon(ID2D1RenderTarget* rt, const RectF& box, D2D1_COLOR_F color, float scale) {
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush;
     if (FAILED(rt->CreateSolidColorBrush(color, brush.GetAddressOf()))) {
@@ -968,6 +1026,43 @@ bool OverlayRenderer::Render(HWND hwnd,
             }
             brush->SetColor(palette.textMuted);
             DrawEllipsizedText(renderTarget_.Get(), footerText, footerFormat_.Get(), layout.footerRect, brush.Get(), superCompact, s);
+        }
+
+        // Network quality warning strip (packet loss / high ping) — amber/orange signal bars,
+        // intentionally distinct from the solid red privacy recording dot (#EF4444).
+        if (layout.showConnectionAlert) {
+            const bool isCritical = (layout.connectionAlertLevel == ConnectionHealthLevel::Critical);
+            const D2D1_COLOR_F alertColor = isCritical
+                ? RgbToColorF(0xF97316u, 1.0f)   // Vivid orange (critical PL / ping)
+                : RgbToColorF(0xF59E0Bu, 1.0f);  // Amber yellow (elevated PL / ping)
+
+            if (!superCompact) {
+                const D2D1_ROUNDED_RECT pill = D2D1::RoundedRect(
+                    ToD2DRect(layout.connectionAlertRect), 4.0f * s, 4.0f * s);
+                brush->SetColor(D2D1::ColorF(alertColor.r, alertColor.g, alertColor.b, isCritical ? 0.19f : 0.13f));
+                renderTarget_->FillRoundedRectangle(pill, brush.Get());
+                brush->SetColor(D2D1::ColorF(alertColor.r, alertColor.g, alertColor.b, isCritical ? 0.44f : 0.32f));
+                renderTarget_->DrawRoundedRectangle(pill, brush.Get(), (std::max)(1.0f, 0.9f * s));
+            }
+
+            DrawSignalAlertIcon(
+                renderTarget_.Get(),
+                layout.connectionAlertIconRect,
+                alertColor,
+                layout.connectionAlertLevel,
+                superCompact,
+                s);
+
+            const std::wstring alertText = FormatConnectionAlertText(snapshot.connectionHealth);
+            brush->SetColor(alertColor);
+            DrawEllipsizedText(
+                renderTarget_.Get(),
+                alertText,
+                footerFormat_.Get(),
+                layout.connectionAlertTextRect,
+                brush.Get(),
+                superCompact,
+                s);
         }
 
     if (editMode) {

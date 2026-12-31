@@ -4,9 +4,101 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
+#include <cstdio>
 #include <cwctype>
 
 namespace ts3vo {
+
+ConnectionHealth EvaluateConnectionHealth(bool hasPing,
+                                          std::uint64_t pingMs,
+                                          bool hasPacketLoss,
+                                          double packetLossPct,
+                                          const ConnectionHealthThresholds& thresholds) {
+    ConnectionHealth out;
+    if (hasPing && pingMs <= 60000) {
+        out.hasPing = true;
+        out.pingMs  = pingMs;
+    }
+    if (hasPacketLoss && std::isfinite(packetLossPct) && packetLossPct >= 0.0 && packetLossPct <= 100.0) {
+        out.hasPacketLoss = true;
+        out.packetLossPct = packetLossPct;
+    }
+    if (!out.hasPing && !out.hasPacketLoss) {
+        out.level = ConnectionHealthLevel::Unknown;
+        return out;
+    }
+
+    const std::uint64_t safePingWarn = static_cast<std::uint64_t>((std::max)(1, thresholds.pingWarningMs));
+    const std::uint64_t safePingCrit = static_cast<std::uint64_t>((std::max)(thresholds.pingWarningMs, thresholds.pingCriticalMs));
+    const double safeLossWarn = (std::max)(0.1, thresholds.packetLossWarningPct);
+    const double safeLossCrit = (std::max)(safeLossWarn, thresholds.packetLossCriticalPct);
+
+    if (out.hasPing) {
+        if (out.pingMs >= safePingCrit) {
+            out.pingCritical = true;
+            out.pingWarning  = true;
+        } else if (out.pingMs >= safePingWarn) {
+            out.pingWarning = true;
+        }
+    }
+    if (out.hasPacketLoss) {
+        if (out.packetLossPct >= safeLossCrit) {
+            out.lossCritical = true;
+            out.lossWarning  = true;
+        } else if (out.packetLossPct >= safeLossWarn) {
+            out.lossWarning = true;
+        }
+    }
+
+    if (out.lossCritical || out.pingCritical) {
+        out.level = ConnectionHealthLevel::Critical;
+    } else if (out.lossWarning || out.pingWarning) {
+        out.level = ConnectionHealthLevel::Warning;
+    } else {
+        out.level = ConnectionHealthLevel::Normal;
+    }
+    return out;
+}
+
+std::wstring FormatConnectionAlertText(const ConnectionHealth& health) {
+    if (!health.IsAlert()) {
+        return {};
+    }
+
+    const bool showLoss = health.hasPacketLoss && health.lossWarning;
+    const bool showPing = health.hasPing && health.pingWarning;
+
+    auto formatLoss = [](double pct) -> std::wstring {
+        wchar_t buf[32]{};
+        if (pct >= 10.0) {
+            std::swprintf(buf, std::size(buf), L"%.0f%%", pct);
+        } else {
+            std::swprintf(buf, std::size(buf), L"%.1f%%", pct);
+        }
+        return buf;
+    };
+
+    auto formatPing = [](std::uint64_t ms) -> std::wstring {
+        if (ms > 999) {
+            return L"999+ms";
+        }
+        wchar_t buf[32]{};
+        std::swprintf(buf, std::size(buf), L"%llums", static_cast<unsigned long long>(ms));
+        return buf;
+    };
+
+    if (showLoss && showPing) {
+        return formatLoss(health.packetLossPct) + L" \u00B7 " + formatPing(health.pingMs);
+    }
+    if (showLoss) {
+        return L"PL " + formatLoss(health.packetLossPct);
+    }
+    if (showPing) {
+        return formatPing(health.pingMs);
+    }
+    return {};
+}
 
 std::vector<MemberState> SortChannelMembers(std::vector<MemberState> members, bool sortSpeakingFirst) {
     std::stable_sort(members.begin(), members.end(), [sortSpeakingFirst](const MemberState& a, const MemberState& b) {

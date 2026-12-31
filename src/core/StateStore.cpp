@@ -1,5 +1,7 @@
 #include "core/StateStore.h"
 
+#include <cmath>
+
 namespace ts3vo {
 
 void StateStore::SetNotifyCallback(NotifyCallback callback) {
@@ -17,6 +19,35 @@ void StateStore::SetSortSpeakingFirst(bool enabled) {
         sortSpeakingFirst_ = enabled;
         RebuildSnapshotLocked();
         cb = notifyCallback_;
+    }
+    FireNotify(cb);
+}
+
+void StateStore::SetConnectionHealthThresholds(const ConnectionHealthThresholds& thresholds) {
+    NotifyCallback cb;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        healthThresholds_ = thresholds;
+        bool anyAlertTransition = false;
+        const std::uint64_t activeId = manager_.SelectActiveHandler();
+        if (auto* conn = manager_.Find(activeId); conn && conn->connected) {
+            const auto prev = conn->connectionHealth;
+            const auto next = EvaluateConnectionHealth(
+                prev.hasPing, prev.pingMs, prev.hasPacketLoss, prev.packetLossPct, healthThresholds_);
+            conn->connectionHealth = next;
+            const bool wasAlert = prev.IsAlert();
+            const bool isAlert  = next.IsAlert();
+            if (wasAlert != isAlert ||
+                (isAlert && (prev.level != next.level ||
+                             prev.pingWarning != next.pingWarning || prev.pingCritical != next.pingCritical ||
+                             prev.lossWarning != next.lossWarning || prev.lossCritical != next.lossCritical))) {
+                anyAlertTransition = true;
+            }
+        }
+        RebuildSnapshotLocked();
+        if (anyAlertTransition) {
+            cb = notifyCallback_;
+        }
     }
     FireNotify(cb);
 }
@@ -270,6 +301,48 @@ void StateStore::UpdateMemberAvatar(std::uint64_t handlerId, std::uint16_t clien
     FireNotify(cb);
 }
 
+void StateStore::UpdateConnectionHealth(std::uint64_t handlerId,
+                                        bool hasPing,
+                                        std::uint64_t pingMs,
+                                        bool hasPacketLoss,
+                                        double packetLossPct) {
+    NotifyCallback cb;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        auto* conn = manager_.Find(handlerId);
+        if (!conn || !conn->connected) {
+            return;
+        }
+
+        const ConnectionHealth prev = conn->connectionHealth;
+        const ConnectionHealth next = EvaluateConnectionHealth(
+            hasPing, pingMs, hasPacketLoss, packetLossPct, healthThresholds_);
+
+        const bool wasAlert = prev.IsAlert();
+        const bool isAlert  = next.IsAlert();
+        const bool alertChanged = (wasAlert != isAlert) ||
+                                  (isAlert && (prev.level != next.level ||
+                                               prev.lossWarning != next.lossWarning ||
+                                               prev.lossCritical != next.lossCritical ||
+                                               prev.pingWarning != next.pingWarning ||
+                                               prev.pingCritical != next.pingCritical));
+
+        const std::wstring prevText = wasAlert ? FormatConnectionAlertText(prev) : std::wstring();
+        const std::wstring nextText = isAlert  ? FormatConnectionAlertText(next) : std::wstring();
+
+        // Store latest sanitized metrics quietly; only rebuild & notify UI on alert transitions
+        // or when the visible warning text actually changes (0% idle churn when connection is healthy).
+        conn->connectionHealth = next;
+        if (!alertChanged && prevText == nextText) {
+            return;
+        }
+
+        RebuildSnapshotLocked();
+        cb = notifyCallback_;
+    }
+    FireNotify(cb);
+}
+
 void StateStore::ClearAll() {
     NotifyCallback cb;
     {
@@ -302,6 +375,18 @@ bool StateStore::GetConnectionContext(std::uint64_t handlerId,
     return true;
 }
 
+std::uint64_t StateStore::GetActiveConnectionContext(std::uint16_t& outLocalClientId) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const std::uint64_t activeId = manager_.SelectActiveHandler();
+    const auto* conn = manager_.Find(activeId);
+    if (!conn || !conn->connected || conn->localClientId == 0) {
+        outLocalClientId = 0;
+        return 0;
+    }
+    outLocalClientId = conn->localClientId;
+    return activeId;
+}
+
 OverlaySnapshot StateStore::GetSnapshot() const {
     std::lock_guard<std::mutex> lock(mutex_);
     return snapshot_;
@@ -319,8 +404,9 @@ void StateStore::RebuildSnapshotLocked() {
         next.serverName    = conn->serverName;
         next.channelId     = conn->channelId;
         next.channelName   = conn->channelName;
-        next.localClientId = conn->localClientId;
-        next.members       = SortChannelMembers(conn->members.Snapshot(), sortSpeakingFirst_);
+        next.localClientId    = conn->localClientId;
+        next.connectionHealth = conn->connectionHealth;
+        next.members          = SortChannelMembers(conn->members.Snapshot(), sortSpeakingFirst_);
         for (const auto& m : next.members) {
             if (m.isSpeaking || m.talkingWhileDisabled) {
                 next.hasSpeakingMember = true;

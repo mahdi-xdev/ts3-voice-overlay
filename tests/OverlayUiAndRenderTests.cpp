@@ -64,6 +64,22 @@ bool HasVividRedPixelInRect(const std::uint32_t* pixels, int width, int height, 
     return false;
 }
 
+bool HasAmberOrOrangePixelInRect(const std::uint32_t* pixels, int width, int height, const ts3vo::RectF& rect) {
+    const int x0 = (std::max)(0, static_cast<int>(std::floor(rect.left)));
+    const int y0 = (std::max)(0, static_cast<int>(std::floor(rect.top)));
+    const int x1 = (std::min)(width - 1, static_cast<int>(std::ceil(rect.right)));
+    const int y1 = (std::min)(height - 1, static_cast<int>(std::ceil(rect.bottom)));
+    for (int y = y0; y <= y1; ++y) {
+        for (int x = x0; x <= x1; ++x) {
+            const auto px = ReadPixel(pixels, width, height, x, y);
+            if (px.a >= 200 && px.r >= 210 && px.g >= 80 && px.g <= 190 && px.b <= 70) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 // Writes a tiny valid 4x4 24-bit BMP image to exercise real WIC avatar decoding & caching.
 void WriteTinyBmp(const std::filesystem::path& path) {
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
@@ -231,6 +247,30 @@ void TestDirect2DPixelRendering() {
     CHECK(renderer.Render(hwnd, snap, normalLayout, normalCfg, 40, 40, false, 0.0f, 0));
     pixels = renderer.GetSurfacePixels(surfW, surfH);
     CHECK(HasVividRedPixelInRect(pixels, surfW, surfH, normalLayout.rows[0].recordingDotRect));
+
+    // 5. Connection health badge rendering (amber Warning & orange Critical signal bars):
+    // Must NEVER render vivid red recording-dot pixels inside the network alert strip,
+    // and Super-Compact mode keeps transparent background corner (alpha == 0).
+    snap.connectionHealth = EvaluateConnectionHealth(
+        true, 45, true, 3.6, ConnectionHealthThresholds{ 120, 200, 2.0, 5.0 });
+    const OverlayLayout warnAlertLayout = ComputeOverlayLayout(snap, normalCfg, 96, false, false, measureFn);
+    CHECK(warnAlertLayout.showConnectionAlert);
+    CHECK(renderer.Render(hwnd, snap, warnAlertLayout, normalCfg, 40, 40, false, 0.0f, 0));
+    pixels = renderer.GetSurfacePixels(surfW, surfH);
+    CHECK(HasAmberOrOrangePixelInRect(pixels, surfW, surfH, warnAlertLayout.connectionAlertIconRect));
+    CHECK(!HasVividRedPixelInRect(pixels, surfW, surfH, warnAlertLayout.connectionAlertRect));
+    CHECK(HasVividRedPixelInRect(pixels, surfW, surfH, warnAlertLayout.rows[0].recordingDotRect));
+
+    snap.connectionHealth = EvaluateConnectionHealth(
+        true, 240, true, 8.4, ConnectionHealthThresholds{ 120, 200, 2.0, 5.0 });
+    const OverlayLayout superCritLayout = ComputeOverlayLayout(snap, superCfg, 96, false, false, measureFn);
+    CHECK(superCritLayout.showConnectionAlert);
+    CHECK(renderer.Render(hwnd, snap, superCritLayout, superCfg, 40, 40, false, 0.0f, 0));
+    pixels = renderer.GetSurfacePixels(surfW, surfH);
+    CHECK(ReadPixel(pixels, surfW, surfH, 1, 1).a == 0);
+    CHECK(HasAmberOrOrangePixelInRect(pixels, surfW, surfH, superCritLayout.connectionAlertIconRect));
+    CHECK(!HasVividRedPixelInRect(pixels, surfW, surfH, superCritLayout.connectionAlertRect));
+    CHECK(HasVividRedPixelInRect(pixels, surfW, surfH, superCritLayout.rows[0].recordingDotRect));
 
     renderer.Shutdown();
     DestroyWindow(hwnd);

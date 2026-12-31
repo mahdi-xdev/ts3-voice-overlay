@@ -7,6 +7,18 @@
 #include <Shellapi.h>
 
 namespace ts3vo {
+namespace {
+
+ConnectionHealthThresholds MakeHealthThresholds(const Settings& s) {
+    return ConnectionHealthThresholds{
+        s.pingWarningMs,
+        s.pingCriticalMs,
+        s.packetLossWarningPct,
+        s.packetLossCriticalPct
+    };
+}
+
+} // namespace
 
 OverlayThread::OverlayThread(StateStore& stateStore, SettingsStore& settingsStore)
     : stateStore_(stateStore), settingsStore_(settingsStore) {}
@@ -17,6 +29,10 @@ OverlayThread::~OverlayThread() {
 
 void OverlayThread::SetClientVersionProvider(std::function<std::string()> provider) {
     clientVersionProvider_ = std::move(provider);
+}
+
+void OverlayThread::SetConnectionHealthSampler(std::function<void()> sampler) {
+    connectionHealthSampler_ = std::move(sampler);
 }
 
 bool OverlayThread::Start(HINSTANCE moduleInstance) {
@@ -94,6 +110,7 @@ void OverlayThread::ThreadMain(HINSTANCE moduleInstance) {
 
     settings_ = settingsStore_.GetCurrent();
     stateStore_.SetSortSpeakingFirst(settings_.sortSpeakingFirst);
+    stateStore_.SetConnectionHealthThresholds(MakeHealthThresholds(settings_));
     snapshot_ = stateStore_.GetSnapshot();
 
     processMonitor_.SetConfiguredExecutables(settings_.gameExecutables);
@@ -107,9 +124,10 @@ void OverlayThread::ThreadMain(HINSTANCE moduleInstance) {
     winCallbacks.onToggleClickThrough = [this]() { HandleToggleClickThrough(); };
     winCallbacks.onGeometryCommitted  = [this](const Settings& s) { HandleGeometryCommitted(s); };
     winCallbacks.onDisplayChanged     = [this]() { UpdateVisibilityAndRender(); };
-    winCallbacks.onProcessScanTimer   = [this]() { HandleProcessScanTimer(); };
-    winCallbacks.onAnimationTimer     = [this]() { HandleAnimationTimer(); };
-    winCallbacks.onShutdownRequested  = [this]() { HandleShutdownRequest(); };
+    winCallbacks.onProcessScanTimer      = [this]() { HandleProcessScanTimer(); };
+    winCallbacks.onAnimationTimer        = [this]() { HandleAnimationTimer(); };
+    winCallbacks.onConnectionHealthTimer = [this]() { HandleConnectionHealthTimer(); };
+    winCallbacks.onShutdownRequested     = [this]() { HandleShutdownRequest(); };
 
     const bool created = overlayWindow_.Create(moduleInstance_, std::move(winCallbacks));
     if (!created) {
@@ -175,8 +193,10 @@ void OverlayThread::ThreadMain(HINSTANCE moduleInstance) {
     if (overlayWindow_.GetHwnd()) {
         KillTimer(overlayWindow_.GetHwnd(), OverlayWindow::kTimerProcessScan);
         KillTimer(overlayWindow_.GetHwnd(), OverlayWindow::kTimerAnimation);
+        KillTimer(overlayWindow_.GetHwnd(), OverlayWindow::kTimerConnectionHealth);
     }
-    animTimerOn_ = false;
+    animTimerOn_       = false;
+    connHealthTimerOn_ = false;
     settingsWindow_.Destroy();
     overlayWindow_.Destroy();
     if (comInit) {
@@ -191,8 +211,10 @@ void OverlayThread::HandleShutdownRequest() {
     if (overlayWindow_.GetHwnd()) {
         KillTimer(overlayWindow_.GetHwnd(), OverlayWindow::kTimerProcessScan);
         KillTimer(overlayWindow_.GetHwnd(), OverlayWindow::kTimerAnimation);
+        KillTimer(overlayWindow_.GetHwnd(), OverlayWindow::kTimerConnectionHealth);
     }
-    animTimerOn_ = false;
+    animTimerOn_       = false;
+    connHealthTimerOn_ = false;
     // Destroy SettingsWindow first so any owned modal MessageBoxW or ComboBox loop exits immediately.
     settingsWindow_.Destroy();
     PostQuitMessage(0);
@@ -263,6 +285,10 @@ void OverlayThread::HandleApplySettings(const Settings& next) {
     settings_ = validated;
     settingsStore_.Save(settings_);
     stateStore_.SetSortSpeakingFirst(settings_.sortSpeakingFirst);
+    stateStore_.SetConnectionHealthThresholds(MakeHealthThresholds(settings_));
+    if (settings_.showConnectionWarning && connectionHealthSampler_) {
+        connectionHealthSampler_();
+    }
     snapshot_ = stateStore_.GetSnapshot();
 
     processMonitor_.SetConfiguredExecutables(settings_.gameExecutables);
@@ -387,6 +413,31 @@ void OverlayThread::UpdateAnimationTimer() {
     }
 }
 
+void OverlayThread::HandleConnectionHealthTimer() {
+    if (!overlayVisible_ || !snapshot_.connected || !settings_.showConnectionWarning || !connectionHealthSampler_) {
+        UpdateConnectionHealthTimer();
+        return;
+    }
+    connectionHealthSampler_();
+}
+
+void OverlayThread::UpdateConnectionHealthTimer() {
+    if (!overlayWindow_.GetHwnd()) {
+        return;
+    }
+    const bool needPoll = overlayVisible_ &&
+                          snapshot_.connected &&
+                          settings_.showConnectionWarning &&
+                          static_cast<bool>(connectionHealthSampler_);
+    if (needPoll && !connHealthTimerOn_) {
+        SetTimer(overlayWindow_.GetHwnd(), OverlayWindow::kTimerConnectionHealth, 2000, nullptr); // 0.5 Hz read-only poll
+        connHealthTimerOn_ = true;
+    } else if (!needPoll && connHealthTimerOn_) {
+        KillTimer(overlayWindow_.GetHwnd(), OverlayWindow::kTimerConnectionHealth);
+        connHealthTimerOn_ = false;
+    }
+}
+
 void OverlayThread::UpdateVisibilityAndRender() {
     const bool manualForcedShow = (gamePolicy_.GetManualOverride() == ManualOverride::ForceShow);
     const bool hideEmpty = (!settings_.showDisconnectedUi && !snapshot_.connected && !editMode_ && !manualForcedShow);
@@ -395,12 +446,14 @@ void OverlayThread::UpdateVisibilityAndRender() {
     if (!shouldShow) {
         overlayWindow_.SetVisible(false);
         UpdateAnimationTimer();
+        UpdateConnectionHealthTimer();
         return;
     }
 
     overlayWindow_.RenderNow(snapshot_, settings_, editMode_, activeGameHwnd_, pulsePhase_);
     overlayWindow_.SetVisible(true);
     UpdateAnimationTimer();
+    UpdateConnectionHealthTimer();
 }
 
 DiagnosticsInfo OverlayThread::BuildDiagnostics() const {

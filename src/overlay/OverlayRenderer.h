@@ -70,6 +70,12 @@ private:
     void DrawMicIcon(ID2D1RenderTarget* rt, const RectF& box, D2D1_COLOR_F color, bool muted, float scale);
     void DrawHeadphoneIcon(ID2D1RenderTarget* rt, const RectF& box, D2D1_COLOR_F color, bool muted, bool outputOnly, float scale);
     void DrawUnknownIcon(ID2D1RenderTarget* rt, const RectF& box, D2D1_COLOR_F color, float scale);
+    void DrawSignalAlertIcon(ID2D1RenderTarget* rt,
+                             const RectF& box,
+                             D2D1_COLOR_F activeColor,
+                             ConnectionHealthLevel level,
+                             bool withShadow,
+                             float scale);
     void DrawGearIcon(ID2D1RenderTarget* rt, const RectF& box, D2D1_COLOR_F color, float scale);
     void DrawCheckIcon(ID2D1RenderTarget* rt, const RectF& box, D2D1_COLOR_F color, float scale);
     void DrawResizeGrip(ID2D1RenderTarget* rt, const RectF& box, D2D1_COLOR_F color, float scale);

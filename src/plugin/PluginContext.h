@@ -11,6 +11,7 @@
 
 #include <Windows.h>
 
+#include <atomic>
 #include <memory>
 #include <string>
 
@@ -26,6 +27,7 @@ struct PluginContext {
           avatarProvider(api, stateStore) {}
 
     HINSTANCE           moduleInstance = nullptr;
+    std::atomic<bool>   shuttingDown{ false };
     std::string         pluginId;
     std::string         clientLibVersion;
     TeamSpeakApiAdapter api;

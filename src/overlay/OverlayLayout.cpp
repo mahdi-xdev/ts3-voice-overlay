@@ -158,12 +158,23 @@ OverlayLayout ComputeOverlayLayout(const OverlaySnapshot& snapshot,
 
     const std::wstring channelText = BuildChannelHeaderText(snapshot, settings);
     const std::wstring footerText  = BuildFooterText(snapshot, settings, layout.hiddenOverflowCount);
+    const bool showConnAlert       = settings.showConnectionWarning &&
+                                     snapshot.connected &&
+                                     snapshot.connectionHealth.IsAlert();
+    const std::wstring alertText   = showConnAlert ? FormatConnectionAlertText(snapshot.connectionHealth) : std::wstring();
+    const float alertIconSz        = std::round((superCompact ? 11.0f : (compact ? 12.0f : 13.0f)) * s);
+    const float alertIconGap       = std::round(4.0f * s);
+    const float alertPadX          = std::round((superCompact ? 1.0f : 4.0f) * s);
 
-    layout.showHeaderBar     = editMode;
-    layout.showChannelLine   = !channelText.empty();
-    layout.showHeaderDivider = (!superCompact || editMode) && (layout.showHeaderBar || layout.showChannelLine);
-    layout.showFooter        = !footerText.empty();
-    layout.showFooterDivider = (!superCompact || editMode) && layout.showFooter && settings.showMemberCount;
+    layout.showHeaderBar        = editMode;
+    layout.showChannelLine      = !channelText.empty();
+    layout.showHeaderDivider    = (!superCompact || editMode) && (layout.showHeaderBar || layout.showChannelLine);
+    layout.showFooter           = !footerText.empty();
+    layout.showFooterDivider    = (!superCompact || editMode) && layout.showFooter && settings.showMemberCount;
+    layout.showConnectionAlert  = showConnAlert && !alertText.empty();
+    layout.connectionAlertLevel = layout.showConnectionAlert
+        ? snapshot.connectionHealth.level
+        : ConnectionHealthLevel::Normal;
 
     // Responsive width computation based on actual content + nicknames.
     const float baseFontPx = static_cast<float>(settings.fontSizePt) * s;
@@ -214,6 +225,13 @@ OverlayLayout ComputeOverlayLayout(const OverlaySnapshot& snapshot,
         const float fw = layout.paddingX * 2.0f + innerPad * 2.0f +
                          MeasureWidth(measureFn, footerText, footFontPx, true) + 4.0f * s;
         maxContentWidth = (std::max)(maxContentWidth, fw);
+    }
+
+    if (layout.showConnectionAlert) {
+        const float aw = layout.paddingX * 2.0f + innerPad * 2.0f +
+                         alertPadX * 2.0f + alertIconSz + alertIconGap +
+                         MeasureWidth(measureFn, alertText, footFontPx, true) + 4.0f * s;
+        maxContentWidth = (std::max)(maxContentWidth, aw);
     }
 
     float minAllowedW       = std::round(static_cast<float>(superCompact ? (std::min)(settings.minWidthPx, 52) : settings.minWidthPx) * s);
@@ -354,6 +372,28 @@ OverlayLayout ComputeOverlayLayout(const OverlaySnapshot& snapshot,
         const float fh = std::round(14.0f * s);
         layout.footerRect = { contentLeft + innerPad, y, contentRight - innerPad, y + fh };
         y += fh;
+    }
+
+    if (layout.showConnectionAlert) {
+        y += std::round((superCompact ? 2.0f : 3.0f) * s);
+        const float alertH = std::round((superCompact ? 14.0f : (compact ? 16.0f : 18.0f)) * s);
+        layout.connectionAlertRect = { contentLeft, y, contentRight, y + alertH };
+        const float iconLeft = layout.connectionAlertRect.left + innerPad + alertPadX;
+        layout.connectionAlertIconRect = {
+            iconLeft,
+            y + (alertH - alertIconSz) * 0.5f,
+            iconLeft + alertIconSz,
+            y + (alertH + alertIconSz) * 0.5f
+        };
+        const float alertTextLeft  = layout.connectionAlertIconRect.right + alertIconGap;
+        const float alertTextRight = (std::max)(alertTextLeft, layout.connectionAlertRect.right - innerPad - alertPadX);
+        layout.connectionAlertTextRect = {
+            alertTextLeft,
+            y,
+            alertTextRight,
+            y + alertH
+        };
+        y += alertH;
     }
 
     if (editMode) {

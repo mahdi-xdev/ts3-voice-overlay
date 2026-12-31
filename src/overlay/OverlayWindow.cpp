@@ -463,6 +463,10 @@ LRESULT OverlayWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
                 if (callbacks_.onAnimationTimer) callbacks_.onAnimationTimer();
                 return 0;
             }
+            if (wParam == kTimerConnectionHealth) {
+                if (callbacks_.onConnectionHealthTimer) callbacks_.onConnectionHealthTimer();
+                return 0;
+            }
             break;
 
         case WM_HOTKEY:

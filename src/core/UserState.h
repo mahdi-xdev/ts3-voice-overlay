@@ -12,6 +12,36 @@ enum class TriState : std::uint8_t {
     True    = 2
 };
 
+enum class ConnectionHealthLevel : std::uint8_t {
+    Unknown  = 0,
+    Normal   = 1,
+    Warning  = 2,
+    Critical = 3
+};
+
+struct ConnectionHealthThresholds {
+    int    pingWarningMs         = 120;
+    int    pingCriticalMs        = 200;
+    double packetLossWarningPct  = 2.0;
+    double packetLossCriticalPct = 5.0;
+};
+
+struct ConnectionHealth {
+    bool                  hasPing       = false;
+    std::uint64_t         pingMs        = 0;
+    bool                  hasPacketLoss = false;
+    double                packetLossPct = 0.0; // Percentage points [0.0, 100.0]
+    bool                  pingWarning   = false;
+    bool                  pingCritical  = false;
+    bool                  lossWarning   = false;
+    bool                  lossCritical  = false;
+    ConnectionHealthLevel level         = ConnectionHealthLevel::Unknown;
+
+    bool IsAlert() const {
+        return level == ConnectionHealthLevel::Warning || level == ConnectionHealthLevel::Critical;
+    }
+};
+
 struct MemberState {
     std::uint16_t clientId             = 0;
     std::string   nickname;
@@ -45,7 +75,15 @@ struct OverlaySnapshot {
     std::vector<ConnectionOption> connections;
     bool                          hasSpeakingMember      = false;
     bool                          hasRecordingMember     = false;
+    ConnectionHealth              connectionHealth;
 };
+
+ConnectionHealth EvaluateConnectionHealth(bool hasPing,
+                                          std::uint64_t pingMs,
+                                          bool hasPacketLoss,
+                                          double packetLossPct,
+                                          const ConnectionHealthThresholds& thresholds);
+std::wstring FormatConnectionAlertText(const ConnectionHealth& health);
 
 std::vector<MemberState> SortChannelMembers(std::vector<MemberState> members, bool sortSpeakingFirst);
 

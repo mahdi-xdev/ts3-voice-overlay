@@ -5,6 +5,7 @@
 #include <teamspeak/public_errors.h>
 #include <teamspeak/public_errors_rare.h>
 
+#include <cmath>
 #include <cstring>
 
 namespace ts3vo {
@@ -248,6 +249,81 @@ std::string TeamSpeakApiAdapter::GetAvatarCachePath(std::uint64_t handlerId, any
             " for client=" + std::to_string(clientId));
     }
     return {};
+}
+
+bool TeamSpeakApiAdapter::QuerySelfConnectionMetrics(std::uint64_t handlerId,
+                                                     anyID localClientId,
+                                                     bool& outHasPing,
+                                                     std::uint64_t& outPingMs,
+                                                     bool& outHasPacketLoss,
+                                                     double& outPacketLossPct) const {
+    outHasPing       = false;
+    outPingMs        = 0;
+    outHasPacketLoss = false;
+    outPacketLossPct = 0.0;
+
+    if (!ready_ || handlerId == 0 || localClientId == 0) {
+        return false;
+    }
+    if (!IsConnectionEstablished(handlerId)) {
+        return false;
+    }
+
+    if (funcs_.getConnectionVariableAsUInt64) {
+        uint64 ping = 0;
+        const unsigned int err = funcs_.getConnectionVariableAsUInt64(handlerId, localClientId, CONNECTION_PING, &ping);
+        if (err == ERROR_ok && ping <= 60000) {
+            outHasPing = true;
+            outPingMs  = ping;
+        }
+    }
+
+    const char* lossSource = "none";
+    if (funcs_.getConnectionVariableAsDouble) {
+        auto tryPctProperty = [&](std::size_t flag, double scale, const char* label, double maxRaw) -> bool {
+            double raw = 0.0;
+            const unsigned int err = funcs_.getConnectionVariableAsDouble(handlerId, localClientId, flag, &raw);
+            if (err == ERROR_ok && std::isfinite(raw) && raw >= 0.0 && raw <= maxRaw) {
+                outHasPacketLoss = true;
+                outPacketLossPct = raw * scale;
+                lossSource       = label;
+                return true;
+            }
+            return false;
+        };
+
+        // SDK public_definitions.h defines CONNECTION_PACKETLOSS_TOTAL / _SPEECH in percentage points [0, 100],
+        // and SERVER2CLIENT / CLIENT2SERVER packetloss as probabilities [0, 1].
+        if (!tryPctProperty(CONNECTION_PACKETLOSS_TOTAL, 1.0, "total", 100.0)) {
+            if (!tryPctProperty(CONNECTION_PACKETLOSS_SPEECH, 1.0, "speech", 100.0)) {
+                double s2c = -1.0;
+                double c2s = -1.0;
+                const bool s2cOk = (funcs_.getConnectionVariableAsDouble(
+                                        handlerId, localClientId, CONNECTION_SERVER2CLIENT_PACKETLOSS_TOTAL, &s2c) == ERROR_ok &&
+                                    std::isfinite(s2c) && s2c >= 0.0 && s2c <= 1.0);
+                const bool c2sOk = (funcs_.getConnectionVariableAsDouble(
+                                        handlerId, localClientId, CONNECTION_CLIENT2SERVER_PACKETLOSS_TOTAL, &c2s) == ERROR_ok &&
+                                    std::isfinite(c2s) && c2s >= 0.0 && c2s <= 1.0);
+                if (s2cOk || c2sOk) {
+                    const double worstRatio = (s2cOk && c2sOk) ? (s2c > c2s ? s2c : c2s) : (s2cOk ? s2c : c2s);
+                    outHasPacketLoss = true;
+                    outPacketLossPct = worstRatio * 100.0;
+                    lossSource       = "s2c_c2s";
+                }
+            }
+        }
+    }
+
+    if ((outHasPing || outHasPacketLoss) && !loggedConnMetricsOnce_.exchange(true)) {
+        Logger::Instance().Debug("TS3Api",
+            "Initial self connection sample: hasPing=" + std::to_string(outHasPing ? 1 : 0) +
+            " pingMs=" + std::to_string(outPingMs) +
+            " hasLoss=" + std::to_string(outHasPacketLoss ? 1 : 0) +
+            " lossPct=" + std::to_string(outPacketLossPct) +
+            " src=" + lossSource);
+    }
+
+    return outHasPing || outHasPacketLoss;
 }
 
 MemberState TeamSpeakApiAdapter::BuildMemberState(std::uint64_t handlerId,

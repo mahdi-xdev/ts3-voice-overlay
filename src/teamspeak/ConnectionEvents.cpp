@@ -34,6 +34,7 @@ void ConnectionEvents::RebuildConnection(std::uint64_t handlerId) {
     }
 
     state_.SetConnectionEstablished(handlerId, serverName, localClientId, channelId, channelName, members);
+    RefreshSelfConnectionHealth(handlerId);
     Logger::Instance().Info("Connection",
         "Connection established snapshot built (handler=" + std::to_string(handlerId) +
         ", members=" + std::to_string(members.size()) + ")");
@@ -60,6 +61,8 @@ void ConnectionEvents::OnCurrentServerConnectionChanged(std::uint64_t handlerId)
         std::uint64_t chId    = 0;
         if (!state_.GetConnectionContext(handlerId, localId, chId)) {
             RebuildConnection(handlerId);
+        } else {
+            RefreshSelfConnectionHealth(handlerId);
         }
     }
 }
@@ -85,6 +88,31 @@ void ConnectionEvents::OnChannelUpdated(std::uint64_t handlerId, std::uint64_t c
     const std::string name = api_.GetChannelName(handlerId, channelId);
     if (!name.empty()) {
         state_.SetChannelName(handlerId, channelId, name);
+    }
+}
+
+void ConnectionEvents::OnConnectionInfo(std::uint64_t handlerId, anyID clientId) {
+    std::uint16_t localId = 0;
+    std::uint64_t myChId  = 0;
+    if (!state_.GetConnectionContext(handlerId, localId, myChId) || localId == 0 || clientId != localId) {
+        return;
+    }
+    RefreshSelfConnectionHealth(handlerId);
+}
+
+void ConnectionEvents::RefreshSelfConnectionHealth(std::uint64_t handlerId) {
+    std::uint16_t localId = 0;
+    std::uint64_t myChId  = 0;
+    if (!state_.GetConnectionContext(handlerId, localId, myChId) || localId == 0) {
+        return;
+    }
+
+    bool hasPing       = false;
+    std::uint64_t ping = 0;
+    bool hasLoss       = false;
+    double lossPct     = 0.0;
+    if (api_.QuerySelfConnectionMetrics(handlerId, localId, hasPing, ping, hasLoss, lossPct)) {
+        state_.UpdateConnectionHealth(handlerId, hasPing, ping, hasLoss, lossPct);
     }
 }
 

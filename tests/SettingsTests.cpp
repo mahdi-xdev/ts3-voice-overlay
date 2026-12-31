@@ -38,6 +38,11 @@ int main() {
     CHECK(defaults.showChannelName == false);
     CHECK(defaults.speakingHighlight == true);
     CHECK(defaults.showAvatars == true);
+    CHECK(defaults.showConnectionWarning == true);
+    CHECK(defaults.pingWarningMs == 120);
+    CHECK(defaults.pingCriticalMs == 200);
+    CHECK(defaults.packetLossWarningPct == 2.0);
+    CHECK(defaults.packetLossCriticalPct == 5.0);
     CHECK(defaults.startPolicy == StartPolicy::HiddenUntilGame);
 
     // 2. Executable normalization & deduplication.
@@ -50,12 +55,21 @@ int main() {
     custom.widthPx = 50;             // clamped to 120
     custom.maxVisibleMembers = 99;   // clamped to 10
     custom.superCompactMode = true;
+    custom.showConnectionWarning = true;
+    custom.pingWarningMs = 15;          // clamped to 50
+    custom.pingCriticalMs = 40;         // raised to pingWarningMs (50)
+    custom.packetLossWarningPct = 0.0;  // clamped to 0.5
+    custom.packetLossCriticalPct = 0.2; // raised to packetLossWarningPct (0.5)
     custom.accentColorHex = "not-a-color"; // reset to #22C55E
     custom.gameExecutables = { "CS2.exe", "cs2.exe", "D:\\Games\\valorant.exe" };
     custom.Validate();
     CHECK(custom.opacityPercent == 100);
     CHECK(custom.widthPx == 120);
     CHECK(custom.maxVisibleMembers == 10);
+    CHECK(custom.pingWarningMs == 50);
+    CHECK(custom.pingCriticalMs == 50);
+    CHECK(custom.packetLossWarningPct == 0.5);
+    CHECK(custom.packetLossCriticalPct == 0.5);
     CHECK(custom.accentColorHex == "#22C55E");
     CHECK(custom.gameExecutables.size() == 2);
 
@@ -98,6 +112,9 @@ int main() {
     CHECK(parsedV2.opacityPercent == 77);
     CHECK(parsedV2.compactMode == true);
     CHECK(parsedV2.superCompactMode == false);
+    CHECK(parsedV2.showConnectionWarning == true);
+    CHECK(parsedV2.pingWarningMs == 120);
+    CHECK(parsedV2.packetLossWarningPct == 2.0);
 
     // 5. Atomic save + malformed file recovery in a temp folder.
     const auto tempDir = std::filesystem::temp_directory_path() / L"ts3vo_settings_unit_test";

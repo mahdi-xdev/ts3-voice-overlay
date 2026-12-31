@@ -17,6 +17,7 @@ struct ConnectionState {
     std::uint64_t        channelId    = 0;
     std::string          channelName;
     ChannelMemberManager members;
+    ConnectionHealth     connectionHealth;
 };
 
 class ConnectionStateManager {

@@ -81,6 +81,19 @@ int Initialize() {
     const std::string cachedVersion = ctx->clientLibVersion;
     ctx->overlayThread.SetClientVersionProvider([cachedVersion]() { return cachedVersion; });
 
+    // Local-only read of own-client cached ping / packet loss stats (never calls requestConnectionInfo).
+    // Stopped & joined synchronously in Shutdown() before PluginContext is released.
+    ctx->overlayThread.SetConnectionHealthSampler([rawCtx = ctx.get()]() {
+        if (rawCtx->shuttingDown.load(std::memory_order_acquire)) {
+            return;
+        }
+        std::uint16_t localId = 0;
+        const std::uint64_t activeHandler = rawCtx->stateStore.GetActiveConnectionContext(localId);
+        if (activeHandler != 0 && localId != 0) {
+            rawCtx->connectionEvents.RefreshSelfConnectionHealth(activeHandler);
+        }
+    });
+
     Logger::Instance().Info("Lifecycle", "TeamSpeak ClientLib version: " + cachedVersion);
 
     const auto loadRes = ctx->settingsStore.Load();
@@ -121,6 +134,7 @@ void Shutdown() {
     }
 
     Logger::Instance().Info("Lifecycle", "Shutting down TS3 Voice Overlay");
+    local->shuttingDown.store(true, std::memory_order_release);
     local->stateStore.SetNotifyCallback(nullptr);
     local->overlayThread.Stop();
     local->stateStore.ClearAll();

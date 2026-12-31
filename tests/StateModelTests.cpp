@@ -369,6 +369,96 @@ int main() {
     CHECK(PickAvatarFallbackColor("Bob", 11) == PickAvatarFallbackColor("Bob", 11));
     CHECK(notifyCount > 0);
 
+    // Self connection health (packet loss & ping warning indicator):
+    // - Healthy updates must NOT fire redundant UI notifications
+    // - Invalid/NaN/1e21 glitch samples are safely ignored as unavailable
+    // - Packet loss prioritized over ping; distinct bottom strip adds 0px overhead when healthy
+    ConnectionHealthThresholds thr{ 120, 200, 2.0, 5.0 };
+    CHECK(EvaluateConnectionHealth(false, 0, false, 0.0, thr).level == ConnectionHealthLevel::Unknown);
+    CHECK(EvaluateConnectionHealth(true, 999999, true, 1e21, thr).level == ConnectionHealthLevel::Unknown);
+    CHECK(EvaluateConnectionHealth(true, 40, true, 0.2, thr).level == ConnectionHealthLevel::Normal);
+
+    const auto warnLoss = EvaluateConnectionHealth(true, 45, true, 3.2, thr);
+    CHECK(warnLoss.level == ConnectionHealthLevel::Warning);
+    CHECK(warnLoss.lossWarning && !warnLoss.lossCritical && !warnLoss.pingWarning);
+    CHECK(FormatConnectionAlertText(warnLoss) == L"PL 3.2%");
+
+    const auto warnPing = EvaluateConnectionHealth(true, 155, true, 0.4, thr);
+    CHECK(warnPing.level == ConnectionHealthLevel::Warning);
+    CHECK(warnPing.pingWarning && !warnPing.lossWarning);
+    CHECK(FormatConnectionAlertText(warnPing) == L"155ms");
+
+    const auto critBoth = EvaluateConnectionHealth(true, 1250, true, 12.4, thr);
+    CHECK(critBoth.level == ConnectionHealthLevel::Critical);
+    CHECK(critBoth.lossCritical && critBoth.pingCritical);
+    CHECK(FormatConnectionAlertText(critBoth) == L"12% \u00B7 999+ms");
+
+    // StateStore noise suppression: healthy fluctuations trigger 0 UI notifications.
+    store.SetConnectionHealthThresholds(thr);
+    store.SetConnectionEstablished(5, "NetTest", 50, 500, "Voice", { MemberState{ 50, "Ali" } });
+    store.SetCurrentTabHandler(5);
+    const int beforeHealthy = notifyCount;
+    store.UpdateConnectionHealth(5, true, 35, true, 0.0);
+    store.UpdateConnectionHealth(5, true, 48, true, 0.4);
+    store.UpdateConnectionHealth(5, true, 55, true, 1.9);
+    CHECK(notifyCount == beforeHealthy);
+    CHECK(!store.GetSnapshot().connectionHealth.IsAlert());
+
+    const auto healthyLay = ComputeOverlayLayout(store.GetSnapshot(), respSettings, 96, false);
+    CHECK(!healthyLay.showConnectionAlert);
+    CHECK(healthyLay.connectionAlertRect.Height() == 0.0f);
+
+    // Spike to Warning packet loss -> notifies exactly once & adds bottom strip without moving row 0!
+    store.UpdateConnectionHealth(5, true, 45, true, 3.2);
+    CHECK(notifyCount == beforeHealthy + 1);
+    const auto warnSnap = store.GetSnapshot();
+    CHECK(warnSnap.connectionHealth.level == ConnectionHealthLevel::Warning);
+    const auto warnLay = ComputeOverlayLayout(warnSnap, respSettings, 96, false);
+    CHECK(warnLay.showConnectionAlert);
+    CHECK(warnLay.connectionAlertLevel == ConnectionHealthLevel::Warning);
+    CHECK(warnLay.connectionAlertRect.top >= warnLay.rows[0].rowRect.bottom);
+    CHECK(warnLay.connectionAlertIconRect.right <= warnLay.connectionAlertTextRect.left);
+    CHECK(warnLay.connectionAlertRect.bottom <= warnLay.height);
+    CHECK(warnLay.rows[0].rowRect.top == healthyLay.rows[0].rowRect.top); // Zero vertical jump for member rows!
+    CHECK(warnLay.height > healthyLay.height);
+
+    // Same displayed metric (3.24% rounds to "PL 3.2%") -> no redundant notify!
+    store.UpdateConnectionHealth(5, true, 48, true, 3.24);
+    CHECK(notifyCount == beforeHealthy + 1);
+
+    // Disabled setting hides alert completely (0px overhead).
+    Settings noNetWarn = respSettings;
+    noNetWarn.showConnectionWarning = false;
+    const auto disabledAlertLay = ComputeOverlayLayout(warnSnap, noNetWarn, 96, false);
+    CHECK(!disabledAlertLay.showConnectionAlert);
+    CHECK(disabledAlertLay.height == healthyLay.height);
+
+    // Super-Compact + Warning + Footer + Edit mode all stack cleanly with zero overlap.
+    Settings superAll = superSettings;
+    superAll.showMemberCount = true;
+    const auto superAlertLay = ComputeOverlayLayout(warnSnap, superAll, 96, true);
+    CHECK(superAlertLay.showConnectionAlert);
+    CHECK(superAlertLay.connectionAlertRect.top >= superAlertLay.footerRect.bottom);
+    CHECK(superAlertLay.editHintRect.top >= superAlertLay.connectionAlertRect.bottom);
+
+    // Channel switch preserves connection health (server-scoped), disconnect clears it.
+    store.SetChannelSnapshot(5, 501, "OtherRoom", { MemberState{ 50, "Ali" } });
+    CHECK(store.GetSnapshot().connectionHealth.level == ConnectionHealthLevel::Warning);
+    store.SetConnectionDisconnected(5);
+    CHECK(store.GetSnapshot().connectionHealth.level == ConnectionHealthLevel::Unknown);
+
+    // Threshold lowering triggers immediate re-evaluation on active connection.
+    store.SetConnectionEstablished(6, "ThrTest", 60, 600, "Room", { MemberState{ 60, "Ali" } });
+    store.SetCurrentTabHandler(6);
+    store.UpdateConnectionHealth(6, true, 90, true, 1.2);
+    CHECK(!store.GetSnapshot().connectionHealth.IsAlert());
+    const int beforeThrNotify = notifyCount;
+    store.SetConnectionHealthThresholds(ConnectionHealthThresholds{ 80, 150, 1.0, 3.0 });
+    CHECK(notifyCount == beforeThrNotify + 1);
+    CHECK(store.GetSnapshot().connectionHealth.level == ConnectionHealthLevel::Warning);
+    CHECK(store.GetSnapshot().connectionHealth.lossWarning && store.GetSnapshot().connectionHealth.pingWarning);
+    store.SetConnectionDisconnected(6);
+
     std::cout << "StateModelTests passed.\n";
     return 0;
 }

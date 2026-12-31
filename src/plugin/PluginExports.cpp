@@ -289,6 +289,14 @@ PLUGINS_EXPORTDLL void ts3plugin_onTalkStatusChangeEvent(uint64 serverConnection
     });
 }
 
+PLUGINS_EXPORTDLL void ts3plugin_onConnectionInfoEvent(uint64 serverConnectionHandlerID, anyID clientID) {
+    SafeCall("ts3plugin_onConnectionInfoEvent", [&]() {
+        if (auto ctx = ts3vo::plugin::AcquireContext()) {
+            ctx->connectionEvents.OnConnectionInfo(serverConnectionHandlerID, clientID);
+        }
+    });
+}
+
 PLUGINS_EXPORTDLL void ts3plugin_onChannelSubscribeEvent(uint64 serverConnectionHandlerID, uint64 channelID) {
     SafeCall("ts3plugin_onChannelSubscribeEvent", [&]() {
         if (auto ctx = ts3vo::plugin::AcquireContext()) {

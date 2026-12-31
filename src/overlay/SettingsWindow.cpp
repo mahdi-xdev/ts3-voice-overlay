@@ -7,6 +7,7 @@
 #include <CommCtrl.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <sstream>
 
@@ -30,6 +31,9 @@ enum ControlId : int {
     IDC_CHK_SHOW_SERVER,
     IDC_CHK_SHOW_DISCONNECTED,
     IDC_CHK_SORT_SPEAKING,
+    IDC_CHK_CONN_WARN,
+    IDC_EDT_LOSS_WARN,
+    IDC_EDT_PING_WARN,
 
     // Appearance (Tab 1)
     IDC_SLD_OPACITY = 300,
@@ -97,6 +101,17 @@ int ParseIntBounded(HWND edit, int fallback, int minVal, int maxVal) {
         return fallback;
     }
     return std::clamp(static_cast<int>(val), minVal, maxVal);
+}
+
+double ParseDoubleBounded(HWND edit, double fallback, double minVal, double maxVal) {
+    wchar_t buf[64]{};
+    GetWindowTextW(edit, buf, static_cast<int>(std::size(buf)));
+    wchar_t* end = nullptr;
+    const double val = std::wcstod(buf, &end);
+    if (end == buf || !std::isfinite(val)) {
+        return fallback;
+    }
+    return std::clamp(val, minVal, maxVal);
 }
 
 std::wstring GetControlText(HWND ctrl) {
@@ -372,22 +387,28 @@ void SettingsWindow::BuildControls() {
 
     // ------------------------------------------------------------------ Tab 0: General
     AddControl(L"BUTTON", L"Enable voice overlay", BS_AUTOCHECKBOX, 0, px, py + 8, 300, 22, IDC_CHK_ENABLED, 0);
-    AddControl(L"STATIC", L"Startup policy:", 0, 0, px, py + 44, 140, 20, -1, 0);
-    HWND startPolicy = AddControl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL, 0, px + 150, py + 40, 260, 140, IDC_CMB_START_POLICY, 0);
+    AddControl(L"STATIC", L"Startup policy:", 0, 0, px, py + 40, 140, 20, -1, 0);
+    HWND startPolicy = AddControl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL, 0, px + 150, py + 36, 260, 140, IDC_CMB_START_POLICY, 0);
     SendMessageW(startPolicy, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Hidden until a configured game starts"));
     SendMessageW(startPolicy, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Show immediately on load"));
     SendMessageW(startPolicy, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Always hidden until toggled"));
 
-    AddControl(L"BUTTON", L"Show member count in footer", BS_AUTOCHECKBOX, 0, px, py + 84, 340, 22, IDC_CHK_SHOW_MEMBER_COUNT, 0);
-    AddControl(L"BUTTON", L"Show current channel name", BS_AUTOCHECKBOX, 0, px, py + 114, 340, 22, IDC_CHK_SHOW_CHANNEL, 0);
-    AddControl(L"BUTTON", L"Show server name", BS_AUTOCHECKBOX, 0, px, py + 144, 340, 22, IDC_CHK_SHOW_SERVER, 0);
-    AddControl(L"BUTTON", L"Show disconnected / no-channel message", BS_AUTOCHECKBOX, 0, px, py + 174, 360, 22, IDC_CHK_SHOW_DISCONNECTED, 0);
-    AddControl(L"BUTTON", L"Sort speaking members first (stable order)", BS_AUTOCHECKBOX, 0, px, py + 204, 380, 22, IDC_CHK_SORT_SPEAKING, 0);
+    AddControl(L"BUTTON", L"Show member count in footer", BS_AUTOCHECKBOX, 0, px, py + 72, 340, 22, IDC_CHK_SHOW_MEMBER_COUNT, 0);
+    AddControl(L"BUTTON", L"Show current channel name", BS_AUTOCHECKBOX, 0, px, py + 98, 340, 22, IDC_CHK_SHOW_CHANNEL, 0);
+    AddControl(L"BUTTON", L"Show server name", BS_AUTOCHECKBOX, 0, px, py + 124, 340, 22, IDC_CHK_SHOW_SERVER, 0);
+    AddControl(L"BUTTON", L"Show disconnected / no-channel message", BS_AUTOCHECKBOX, 0, px, py + 150, 360, 22, IDC_CHK_SHOW_DISCONNECTED, 0);
+    AddControl(L"BUTTON", L"Sort speaking members first (stable order)", BS_AUTOCHECKBOX, 0, px, py + 176, 380, 22, IDC_CHK_SORT_SPEAKING, 0);
+    AddControl(L"BUTTON", L"Show packet-loss / ping warning badge (amber/orange)", BS_AUTOCHECKBOX, 0, px, py + 206, 420, 22, IDC_CHK_CONN_WARN, 0);
+
+    AddControl(L"STATIC", L"Packet loss \u2265 (%):", 0, 0, px + 20, py + 236, 118, 20, -1, 0);
+    AddControl(L"EDIT", L"2.0", WS_BORDER, 0, px + 142, py + 233, 56, 24, IDC_EDT_LOSS_WARN, 0);
+    AddControl(L"STATIC", L"Ping \u2265 (ms):", 0, 0, px + 220, py + 236, 86, 20, -1, 0);
+    AddControl(L"EDIT", L"120", ES_NUMBER | WS_BORDER, 0, px + 310, py + 233, 64, 24, IDC_EDT_PING_WARN, 0);
 
     AddControl(L"STATIC", L"Scope: Displays members in your current voice channel only (per server tab).",
-               0, 0, px, py + 252, 490, 36, -1, 0);
+               0, 0, px, py + 272, 490, 34, -1, 0);
     AddControl(L"STATIC", strings::kFullscreenNote,
-               0, 0, px, py + 298, 490, 60, -1, 0);
+               0, 0, px, py + 314, 490, 62, -1, 0);
 
     // ------------------------------------------------------------------ Tab 1: Appearance
     AddControl(L"STATIC", L"Opacity:", 0, 0, px, py + 10, 110, 20, -1, 1);
@@ -584,6 +605,11 @@ void SettingsWindow::LoadSettingsIntoControls(const Settings& s) {
     setChk(IDC_CHK_SHOW_SERVER, s.showServerName);
     setChk(IDC_CHK_SHOW_DISCONNECTED, s.showDisconnectedUi);
     setChk(IDC_CHK_SORT_SPEAKING, s.sortSpeakingFirst);
+    setChk(IDC_CHK_CONN_WARN, s.showConnectionWarning);
+    wchar_t lossBuf[32]{};
+    std::swprintf(lossBuf, std::size(lossBuf), L"%.1f", s.packetLossWarningPct);
+    SetWindowTextW(GetDlgItem(hwnd_, IDC_EDT_LOSS_WARN), lossBuf);
+    setInt(IDC_EDT_PING_WARN, s.pingWarningMs);
 
     // Appearance
     SendMessageW(GetDlgItem(hwnd_, IDC_SLD_OPACITY), TBM_SETPOS, TRUE, s.opacityPercent);
@@ -654,8 +680,17 @@ bool SettingsWindow::ReadControlsIntoSettings(Settings& outSettings, std::wstrin
     s.showMemberCount    = getChk(IDC_CHK_SHOW_MEMBER_COUNT);
     s.showChannelName    = getChk(IDC_CHK_SHOW_CHANNEL);
     s.showServerName     = getChk(IDC_CHK_SHOW_SERVER);
-    s.showDisconnectedUi = getChk(IDC_CHK_SHOW_DISCONNECTED);
-    s.sortSpeakingFirst  = getChk(IDC_CHK_SORT_SPEAKING);
+    s.showDisconnectedUi    = getChk(IDC_CHK_SHOW_DISCONNECTED);
+    s.sortSpeakingFirst     = getChk(IDC_CHK_SORT_SPEAKING);
+    s.showConnectionWarning = getChk(IDC_CHK_CONN_WARN);
+    s.packetLossWarningPct  = ParseDoubleBounded(GetDlgItem(hwnd_, IDC_EDT_LOSS_WARN), s.packetLossWarningPct, 0.5, 50.0);
+    s.pingWarningMs         = ParseIntBounded(GetDlgItem(hwnd_, IDC_EDT_PING_WARN), s.pingWarningMs, 50, 1000);
+    if (s.packetLossCriticalPct < s.packetLossWarningPct) {
+        s.packetLossCriticalPct = (std::min)(100.0, s.packetLossWarningPct * 2.0);
+    }
+    if (s.pingCriticalMs < s.pingWarningMs) {
+        s.pingCriticalMs = (std::min)(2000, s.pingWarningMs + 80);
+    }
 
     // Appearance
     s.opacityPercent     = static_cast<int>(SendMessageW(GetDlgItem(hwnd_, IDC_SLD_OPACITY), TBM_GETPOS, 0, 0));

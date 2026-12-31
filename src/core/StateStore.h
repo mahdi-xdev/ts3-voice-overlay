@@ -17,6 +17,7 @@ public:
 
     void SetNotifyCallback(NotifyCallback callback);
     void SetSortSpeakingFirst(bool enabled);
+    void SetConnectionHealthThresholds(const ConnectionHealthThresholds& thresholds);
 
     void SetCurrentTabHandler(std::uint64_t handlerId);
     void SetPinnedHandler(std::uint64_t handlerId);
@@ -51,6 +52,11 @@ public:
                                 bool isSpeaking,
                                 bool talkingWhileDisabled);
     void UpdateMemberAvatar(std::uint64_t handlerId, std::uint16_t clientId, const std::string& avatarPath);
+    void UpdateConnectionHealth(std::uint64_t handlerId,
+                                bool hasPing,
+                                std::uint64_t pingMs,
+                                bool hasPacketLoss,
+                                double packetLossPct);
 
     void ClearAll();
 
@@ -59,17 +65,19 @@ public:
     bool GetConnectionContext(std::uint64_t handlerId,
                               std::uint16_t& outLocalClientId,
                               std::uint64_t& outChannelId) const;
+    std::uint64_t GetActiveConnectionContext(std::uint16_t& outLocalClientId) const;
     OverlaySnapshot GetSnapshot() const;
 
 private:
     void RebuildSnapshotLocked();
     void FireNotify(const NotifyCallback& cb);
 
-    mutable std::mutex     mutex_;
-    ConnectionStateManager manager_;
-    bool                   sortSpeakingFirst_ = true;
-    OverlaySnapshot        snapshot_;
-    NotifyCallback         notifyCallback_;
+    mutable std::mutex         mutex_;
+    ConnectionStateManager     manager_;
+    bool                       sortSpeakingFirst_ = true;
+    ConnectionHealthThresholds healthThresholds_;
+    OverlaySnapshot            snapshot_;
+    NotifyCallback             notifyCallback_;
 };
 
 } // namespace ts3vo

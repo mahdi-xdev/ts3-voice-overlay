@@ -19,6 +19,8 @@ public:
     void OnServerUpdated(std::uint64_t handlerId);
     void OnServerStop(std::uint64_t handlerId);
     void OnChannelUpdated(std::uint64_t handlerId, std::uint64_t channelId);
+    void OnConnectionInfo(std::uint64_t handlerId, anyID clientId);
+    void RefreshSelfConnectionHealth(std::uint64_t handlerId);
 
 private:
     const TeamSpeakApiAdapter& api_;

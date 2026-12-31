@@ -177,8 +177,14 @@ void Settings::Validate() {
     rowHeightPx          = std::clamp(rowHeightPx, 20, 64);
     compactRowHeightPx   = std::clamp(compactRowHeightPx, 18, 48);
     avatarSizePx         = std::clamp(avatarSizePx, 14, 48);
-    fontSizePt           = std::clamp(fontSizePt, 8, 18);
-    startDebounceSeconds = std::clamp(startDebounceSeconds, 0, 30);
+    fontSizePt            = std::clamp(fontSizePt, 8, 18);
+    pingWarningMs         = std::clamp(pingWarningMs, 50, 1000);
+    pingCriticalMs        = std::clamp(pingCriticalMs, pingWarningMs, 2000);
+    if (!IsFiniteInRange(packetLossWarningPct))  packetLossWarningPct  = 2.0;
+    if (!IsFiniteInRange(packetLossCriticalPct)) packetLossCriticalPct = 5.0;
+    packetLossWarningPct  = std::clamp(packetLossWarningPct, 0.5, 50.0);
+    packetLossCriticalPct = std::clamp(packetLossCriticalPct, packetLossWarningPct, 100.0);
+    startDebounceSeconds  = std::clamp(startDebounceSeconds, 0, 30);
     exitGraceSeconds     = std::clamp(exitGraceSeconds, 0, 60);
 
     if (!IsFiniteInRange(relativeX)) relativeX = 0.015;
@@ -225,6 +231,11 @@ bool Settings::operator==(const Settings& other) const {
            showServerName == other.showServerName &&
            showDisconnectedUi == other.showDisconnectedUi &&
            sortSpeakingFirst == other.sortSpeakingFirst &&
+           showConnectionWarning == other.showConnectionWarning &&
+           pingWarningMs == other.pingWarningMs &&
+           pingCriticalMs == other.pingCriticalMs &&
+           std::abs(packetLossWarningPct - other.packetLossWarningPct) < 1e-4 &&
+           std::abs(packetLossCriticalPct - other.packetLossCriticalPct) < 1e-4 &&
            opacityPercent == other.opacityPercent &&
            responsiveWidth == other.responsiveWidth &&
            minWidthPx == other.minWidthPx &&
@@ -272,7 +283,12 @@ std::string SerializeSettingsJson(const Settings& input) {
         { "show_channel_name", s.showChannelName },
         { "show_server_name", s.showServerName },
         { "show_disconnected_ui", s.showDisconnectedUi },
-        { "sort_speaking_first", s.sortSpeakingFirst }
+        { "sort_speaking_first", s.sortSpeakingFirst },
+        { "show_connection_warning", s.showConnectionWarning },
+        { "ping_warning_ms", s.pingWarningMs },
+        { "ping_critical_ms", s.pingCriticalMs },
+        { "packet_loss_warning_pct", s.packetLossWarningPct },
+        { "packet_loss_critical_pct", s.packetLossCriticalPct }
     };
     j["appearance"] = {
         { "opacity_percent", s.opacityPercent },
@@ -338,8 +354,13 @@ bool ParseSettingsJson(const std::string& jsonText, Settings& outSettings, std::
     if (auto it = root.find("general"); it != root.end() && it->is_object()) {
         s.overlayEnabled     = ReadOr<bool>(*it, "overlay_enabled", s.overlayEnabled);
         s.startPolicy        = StringToStartPolicy(ReadOr<std::string>(*it, "start_policy", StartPolicyToString(s.startPolicy)));
-        s.showDisconnectedUi = ReadOr<bool>(*it, "show_disconnected_ui", s.showDisconnectedUi);
-        s.sortSpeakingFirst  = ReadOr<bool>(*it, "sort_speaking_first", s.sortSpeakingFirst);
+        s.showDisconnectedUi    = ReadOr<bool>(*it, "show_disconnected_ui", s.showDisconnectedUi);
+        s.sortSpeakingFirst     = ReadOr<bool>(*it, "sort_speaking_first", s.sortSpeakingFirst);
+        s.showConnectionWarning = ReadOr<bool>(*it, "show_connection_warning", s.showConnectionWarning);
+        s.pingWarningMs         = ReadOr<int>(*it, "ping_warning_ms", s.pingWarningMs);
+        s.pingCriticalMs        = ReadOr<int>(*it, "ping_critical_ms", s.pingCriticalMs);
+        s.packetLossWarningPct  = ReadOr<double>(*it, "packet_loss_warning_pct", s.packetLossWarningPct);
+        s.packetLossCriticalPct = ReadOr<double>(*it, "packet_loss_critical_pct", s.packetLossCriticalPct);
         if (fileSchema >= 2) {
             s.showMemberCount = ReadOr<bool>(*it, "show_member_count", s.showMemberCount);
             s.showChannelName = ReadOr<bool>(*it, "show_channel_name", s.showChannelName);

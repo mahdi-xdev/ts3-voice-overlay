@@ -23,6 +23,7 @@ public:
     ~OverlayThread();
 
     void SetClientVersionProvider(std::function<std::string()> provider);
+    void SetConnectionHealthSampler(std::function<void()> sampler);
     bool Start(HINSTANCE moduleInstance);
     void Stop();
 
@@ -47,14 +48,17 @@ private:
     void HandleGeometryCommitted(const Settings& updated);
     void HandleProcessScanTimer();
     void HandleAnimationTimer();
+    void HandleConnectionHealthTimer();
 
     void UpdateVisibilityAndRender();
     void UpdateAnimationTimer();
+    void UpdateConnectionHealthTimer();
     DiagnosticsInfo BuildDiagnostics() const;
 
     StateStore&                  stateStore_;
     SettingsStore&               settingsStore_;
     std::function<std::string()> clientVersionProvider_;
+    std::function<void()>        connectionHealthSampler_;
 
     std::thread             thread_;
     std::mutex              startMutex_;
@@ -78,8 +82,9 @@ private:
     HWND                activeGameHwnd_ = nullptr;
     bool                editMode_       = false;
     bool                overlayVisible_ = false;
-    bool                animTimerOn_    = false;
-    float               pulsePhase_     = 0.0f;
+    bool                animTimerOn_       = false;
+    bool                connHealthTimerOn_ = false;
+    float               pulsePhase_        = 0.0f;
 };
 
 } // namespace ts3vo

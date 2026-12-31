@@ -57,13 +57,20 @@ struct OverlayLayout {
     bool  showHeaderDivider   = false;
     float headerDividerY      = 0.0f;
 
-    bool  showFooter          = false;
-    bool  showFooterDivider   = false;
-    float footerDividerY      = 0.0f;
-    RectF footerRect;
-    RectF emptyStateRect;
-    RectF editHintRect;
-    RectF resizeGripRect;
+    bool                  showFooter            = false;
+    bool                  showFooterDivider     = false;
+    float                 footerDividerY        = 0.0f;
+    RectF                 footerRect;
+
+    bool                  showConnectionAlert   = false;
+    ConnectionHealthLevel connectionAlertLevel  = ConnectionHealthLevel::Normal;
+    RectF                 connectionAlertRect;
+    RectF                 connectionAlertIconRect;
+    RectF                 connectionAlertTextRect;
+
+    RectF                 emptyStateRect;
+    RectF                 editHintRect;
+    RectF                 resizeGripRect;
 
     std::size_t            hiddenOverflowCount = 0;
     std::vector<RowLayout> rows;
