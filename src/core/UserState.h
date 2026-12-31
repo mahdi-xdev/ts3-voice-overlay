@@ -83,6 +83,7 @@ ConnectionHealth EvaluateConnectionHealth(bool hasPing,
                                           bool hasPacketLoss,
                                           double packetLossPct,
                                           const ConnectionHealthThresholds& thresholds);
+std::wstring FormatPacketLossPercentFixed1(double pct);
 std::wstring FormatConnectionAlertText(const ConnectionHealth& health);
 
 std::vector<MemberState> SortChannelMembers(std::vector<MemberState> members, bool sortSpeakingFirst);

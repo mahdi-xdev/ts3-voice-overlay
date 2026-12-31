@@ -156,15 +156,19 @@ OverlayLayout ComputeOverlayLayout(const OverlaySnapshot& snapshot,
     const std::size_t visibleCount = hasMembers ? (std::min)(snapshot.members.size(), memberCap) : 0;
     layout.hiddenOverflowCount     = hasMembers ? (snapshot.members.size() - visibleCount) : 0;
 
+    const float baseFontPx = static_cast<float>(settings.fontSizePt) * s;
+    const float subFontPx  = baseFontPx * 0.84f;
+    const float footFontPx = baseFontPx * 0.80f;
+
     const std::wstring channelText = BuildChannelHeaderText(snapshot, settings);
     const std::wstring footerText  = BuildFooterText(snapshot, settings, layout.hiddenOverflowCount);
     const bool showConnAlert       = settings.showConnectionWarning &&
                                      snapshot.connected &&
                                      snapshot.connectionHealth.IsAlert();
     const std::wstring alertText   = showConnAlert ? FormatConnectionAlertText(snapshot.connectionHealth) : std::wstring();
-    const float alertIconSz        = std::round((superCompact ? 11.0f : (compact ? 12.0f : 13.0f)) * s);
+    const float alertIconSz        = (std::max)(std::round((superCompact ? 11.0f : (compact ? 12.0f : 13.0f)) * s),
+                                                std::round(footFontPx * 1.15f));
     const float alertIconGap       = std::round(4.0f * s);
-    const float alertPadX          = std::round((superCompact ? 1.0f : 4.0f) * s);
 
     layout.showHeaderBar        = editMode;
     layout.showChannelLine      = !channelText.empty();
@@ -175,11 +179,6 @@ OverlayLayout ComputeOverlayLayout(const OverlaySnapshot& snapshot,
     layout.connectionAlertLevel = layout.showConnectionAlert
         ? snapshot.connectionHealth.level
         : ConnectionHealthLevel::Normal;
-
-    // Responsive width computation based on actual content + nicknames.
-    const float baseFontPx = static_cast<float>(settings.fontSizePt) * s;
-    const float subFontPx  = baseFontPx * 0.84f;
-    const float footFontPx = baseFontPx * 0.80f;
 
     float maxContentWidth = 0.0f;
 
@@ -229,7 +228,7 @@ OverlayLayout ComputeOverlayLayout(const OverlaySnapshot& snapshot,
 
     if (layout.showConnectionAlert) {
         const float aw = layout.paddingX * 2.0f + innerPad * 2.0f +
-                         alertPadX * 2.0f + alertIconSz + alertIconGap +
+                         alertIconSz + alertIconGap +
                          MeasureWidth(measureFn, alertText, footFontPx, true) + 4.0f * s;
         maxContentWidth = (std::max)(maxContentWidth, aw);
     }
@@ -276,7 +275,7 @@ OverlayLayout ComputeOverlayLayout(const OverlaySnapshot& snapshot,
         if (layout.showHeaderBar) {
             y += std::round(2.0f * s);
         }
-        const float chH = std::round(15.0f * s);
+        const float chH = (std::max)(std::round(15.0f * s), std::ceil(subFontPx * 1.42f));
         layout.channelRect = { contentLeft + innerPad, y, contentRight - innerPad, y + chH };
         y += chH;
     }
@@ -369,16 +368,18 @@ OverlayLayout ComputeOverlayLayout(const OverlaySnapshot& snapshot,
             layout.footerDividerY = y;
             y += std::round(3.0f * s);
         }
-        const float fh = std::round(14.0f * s);
+        const float fh = (std::max)(std::round(14.0f * s), std::ceil(footFontPx * 1.45f));
         layout.footerRect = { contentLeft + innerPad, y, contentRight - innerPad, y + fh };
         y += fh;
     }
 
     if (layout.showConnectionAlert) {
         y += std::round((superCompact ? 2.0f : 3.0f) * s);
-        const float alertH = std::round((superCompact ? 14.0f : (compact ? 16.0f : 18.0f)) * s);
+        const float alertH = (std::max)(
+            std::round((superCompact ? 14.0f : (compact ? 16.0f : 18.0f)) * s),
+            std::ceil(footFontPx * (superCompact ? 1.45f : 1.55f)));
         layout.connectionAlertRect = { contentLeft, y, contentRight, y + alertH };
-        const float iconLeft = layout.connectionAlertRect.left + innerPad + alertPadX;
+        const float iconLeft = layout.connectionAlertRect.left + innerPad;
         layout.connectionAlertIconRect = {
             iconLeft,
             y + (alertH - alertIconSz) * 0.5f,
@@ -386,7 +387,7 @@ OverlayLayout ComputeOverlayLayout(const OverlaySnapshot& snapshot,
             y + (alertH + alertIconSz) * 0.5f
         };
         const float alertTextLeft  = layout.connectionAlertIconRect.right + alertIconGap;
-        const float alertTextRight = (std::max)(alertTextLeft, layout.connectionAlertRect.right - innerPad - alertPadX);
+        const float alertTextRight = (std::max)(alertTextLeft, layout.connectionAlertRect.right - innerPad);
         layout.connectionAlertTextRect = {
             alertTextLeft,
             y,

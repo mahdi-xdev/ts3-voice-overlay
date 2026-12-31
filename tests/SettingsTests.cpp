@@ -67,9 +67,9 @@ int main() {
     CHECK(custom.widthPx == 120);
     CHECK(custom.maxVisibleMembers == 10);
     CHECK(custom.pingWarningMs == 50);
-    CHECK(custom.pingCriticalMs == 50);
+    CHECK(custom.pingCriticalMs == 70); // Keeps distinct 20ms amber Warning tier before Critical
     CHECK(custom.packetLossWarningPct == 0.5);
-    CHECK(custom.packetLossCriticalPct == 0.5);
+    CHECK(custom.packetLossCriticalPct == 1.0); // Keeps distinct 0.5% amber Warning tier before Critical
     CHECK(custom.accentColorHex == "#22C55E");
     CHECK(custom.gameExecutables.size() == 2);
 

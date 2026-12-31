@@ -64,7 +64,7 @@ bool HasVividRedPixelInRect(const std::uint32_t* pixels, int width, int height, 
     return false;
 }
 
-bool HasAmberOrOrangePixelInRect(const std::uint32_t* pixels, int width, int height, const ts3vo::RectF& rect) {
+bool HasAmberWarningPixelInRect(const std::uint32_t* pixels, int width, int height, const ts3vo::RectF& rect) {
     const int x0 = (std::max)(0, static_cast<int>(std::floor(rect.left)));
     const int y0 = (std::max)(0, static_cast<int>(std::floor(rect.top)));
     const int x1 = (std::min)(width - 1, static_cast<int>(std::ceil(rect.right)));
@@ -72,7 +72,25 @@ bool HasAmberOrOrangePixelInRect(const std::uint32_t* pixels, int width, int hei
     for (int y = y0; y <= y1; ++y) {
         for (int x = x0; x <= x1; ++x) {
             const auto px = ReadPixel(pixels, width, height, x, y);
-            if (px.a >= 200 && px.r >= 210 && px.g >= 80 && px.g <= 190 && px.b <= 70) {
+            // #F59E0B => R~245, G~158, B~11
+            if (px.a >= 220 && px.r >= 220 && px.g >= 140 && px.g <= 185 && px.b <= 45) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+bool HasOrangeCriticalPixelInRect(const std::uint32_t* pixels, int width, int height, const ts3vo::RectF& rect) {
+    const int x0 = (std::max)(0, static_cast<int>(std::floor(rect.left)));
+    const int y0 = (std::max)(0, static_cast<int>(std::floor(rect.top)));
+    const int x1 = (std::min)(width - 1, static_cast<int>(std::ceil(rect.right)));
+    const int y1 = (std::min)(height - 1, static_cast<int>(std::ceil(rect.bottom)));
+    for (int y = y0; y <= y1; ++y) {
+        for (int x = x0; x <= x1; ++x) {
+            const auto px = ReadPixel(pixels, width, height, x, y);
+            // #F97316 => R~249, G~115, B~22 (distinct from both #F59E0B amber and #EF4444 red dot B~68)
+            if (px.a >= 220 && px.r >= 220 && px.g >= 95 && px.g <= 132 && px.b <= 45) {
                 return true;
             }
         }
@@ -257,7 +275,8 @@ void TestDirect2DPixelRendering() {
     CHECK(warnAlertLayout.showConnectionAlert);
     CHECK(renderer.Render(hwnd, snap, warnAlertLayout, normalCfg, 40, 40, false, 0.0f, 0));
     pixels = renderer.GetSurfacePixels(surfW, surfH);
-    CHECK(HasAmberOrOrangePixelInRect(pixels, surfW, surfH, warnAlertLayout.connectionAlertIconRect));
+    CHECK(HasAmberWarningPixelInRect(pixels, surfW, surfH, warnAlertLayout.connectionAlertIconRect));
+    CHECK(!HasOrangeCriticalPixelInRect(pixels, surfW, surfH, warnAlertLayout.connectionAlertIconRect));
     CHECK(!HasVividRedPixelInRect(pixels, surfW, surfH, warnAlertLayout.connectionAlertRect));
     CHECK(HasVividRedPixelInRect(pixels, surfW, surfH, warnAlertLayout.rows[0].recordingDotRect));
 
@@ -268,9 +287,16 @@ void TestDirect2DPixelRendering() {
     CHECK(renderer.Render(hwnd, snap, superCritLayout, superCfg, 40, 40, false, 0.0f, 0));
     pixels = renderer.GetSurfacePixels(surfW, surfH);
     CHECK(ReadPixel(pixels, surfW, surfH, 1, 1).a == 0);
-    CHECK(HasAmberOrOrangePixelInRect(pixels, surfW, surfH, superCritLayout.connectionAlertIconRect));
+    CHECK(HasOrangeCriticalPixelInRect(pixels, surfW, surfH, superCritLayout.connectionAlertIconRect));
+    CHECK(!HasAmberWarningPixelInRect(pixels, surfW, surfH, superCritLayout.connectionAlertIconRect));
     CHECK(!HasVividRedPixelInRect(pixels, surfW, surfH, superCritLayout.connectionAlertRect));
     CHECK(HasVividRedPixelInRect(pixels, surfW, surfH, superCritLayout.rows[0].recordingDotRect));
+
+    // Large 18pt font + Super-Compact + Critical alert renders cleanly without failure.
+    Settings bigSuperCfg = superCfg;
+    bigSuperCfg.fontSizePt = 18;
+    const OverlayLayout bigSuperCritLayout = ComputeOverlayLayout(snap, bigSuperCfg, 144, false, false, measureFn);
+    CHECK(renderer.Render(hwnd, snap, bigSuperCritLayout, bigSuperCfg, 40, 40, false, 0.0f, 0));
 
     renderer.Shutdown();
     DestroyWindow(hwnd);
@@ -290,11 +316,18 @@ void TestSettingsWindowAllTabsNoClippingOrOverlap() {
     HotkeyStatus hkStatus;
     hkStatus.summary = "All configured hotkeys registered.";
 
+    Settings applied{};
+    int applyCount = 0;
     SettingsWindow::Callbacks cb;
+    cb.onApplySettings = [&](const Settings& next) {
+        applied = next;
+        ++applyCount;
+    };
     cb.onQueryDiagnostics = []() {
         DiagnosticsInfo d;
-        d.pluginVersion    = "1.2.0";
+        d.pluginVersion    = "1.3.1";
         d.clientLibVersion = "3.6.2";
+        d.connectionHealth = "Warning (Loss 3.2%, Ping 145 ms)";
         d.hotkeyStatus     = "OK";
         d.settingsPath     = "C:\\test\\settings.json";
         d.logPath          = "C:\\test\\ts3_voice_overlay.log";
@@ -417,6 +450,39 @@ void TestSettingsWindowAllTabsNoClippingOrOverlap() {
         }
         CHECK(sawGameHint == (tab == 4));
     }
+
+    // Verify Diagnostics tab includes live Connection Health summary.
+    HWND diagEdit = GetDlgItem(hwnd, 700);
+    CHECK(diagEdit != nullptr);
+    const int diagLen = GetWindowTextLengthW(diagEdit);
+    std::wstring diagText(static_cast<std::size_t>((std::max)(0, diagLen)) + 1, L'\0');
+    GetWindowTextW(diagEdit, diagText.data(), diagLen + 1);
+    CHECK(diagText.find(L"Connection Health: Warning (Loss 3.2%, Ping 145 ms)") != std::wstring::npos);
+
+    // Verify comma-decimal + '%' parsing AND reversible Critical threshold scaling on Apply!
+    HWND edtLoss  = GetDlgItem(hwnd, 208); // IDC_EDT_LOSS_WARN
+    HWND edtPing  = GetDlgItem(hwnd, 209); // IDC_EDT_PING_WARN
+    HWND btnApply = GetDlgItem(hwnd, 101); // IDC_BTN_APPLY
+    CHECK(edtLoss != nullptr && edtPing != nullptr && btnApply != nullptr);
+
+    SetWindowTextW(edtLoss, L" 10,0% ");
+    SetWindowTextW(edtPing, L"300");
+    SendMessageW(hwnd, WM_COMMAND, MAKEWPARAM(101, BN_CLICKED), reinterpret_cast<LPARAM>(btnApply));
+    CHECK(applyCount == 1);
+    CHECK(std::abs(applied.packetLossWarningPct - 10.0) < 1e-4);
+    CHECK(std::abs(applied.packetLossCriticalPct - 25.0) < 1e-4);
+    CHECK(applied.pingWarningMs == 300);
+    CHECK(applied.pingCriticalMs == 500);
+
+    // Lower back to defaults ("2.0" and "120") -> Critical thresholds MUST scale back down to 5.0% and 200ms!
+    SetWindowTextW(edtLoss, L"2.0");
+    SetWindowTextW(edtPing, L"120");
+    SendMessageW(hwnd, WM_COMMAND, MAKEWPARAM(101, BN_CLICKED), reinterpret_cast<LPARAM>(btnApply));
+    CHECK(applyCount == 2);
+    CHECK(std::abs(applied.packetLossWarningPct - 2.0) < 1e-4);
+    CHECK(std::abs(applied.packetLossCriticalPct - 5.0) < 1e-4);
+    CHECK(applied.pingWarningMs == 120);
+    CHECK(applied.pingCriticalMs == 200);
 
     settingsWnd.Destroy();
     CHECK(!settingsWnd.IsOpen());

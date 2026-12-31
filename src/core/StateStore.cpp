@@ -28,24 +28,32 @@ void StateStore::SetConnectionHealthThresholds(const ConnectionHealthThresholds&
     {
         std::lock_guard<std::mutex> lock(mutex_);
         healthThresholds_ = thresholds;
-        bool anyAlertTransition = false;
+        bool activeAlertChanged = false;
         const std::uint64_t activeId = manager_.SelectActiveHandler();
-        if (auto* conn = manager_.Find(activeId); conn && conn->connected) {
-            const auto prev = conn->connectionHealth;
+        for (auto& [id, conn] : manager_.MutableConnections()) {
+            if (!conn.connected) {
+                continue;
+            }
+            const auto prev = conn.connectionHealth;
             const auto next = EvaluateConnectionHealth(
                 prev.hasPing, prev.pingMs, prev.hasPacketLoss, prev.packetLossPct, healthThresholds_);
-            conn->connectionHealth = next;
-            const bool wasAlert = prev.IsAlert();
-            const bool isAlert  = next.IsAlert();
-            if (wasAlert != isAlert ||
-                (isAlert && (prev.level != next.level ||
-                             prev.pingWarning != next.pingWarning || prev.pingCritical != next.pingCritical ||
-                             prev.lossWarning != next.lossWarning || prev.lossCritical != next.lossCritical))) {
-                anyAlertTransition = true;
+            conn.connectionHealth = next;
+
+            if (id == activeId) {
+                const bool wasAlert = prev.IsAlert();
+                const bool isAlert  = next.IsAlert();
+                const std::wstring prevText = wasAlert ? FormatConnectionAlertText(prev) : std::wstring();
+                const std::wstring nextText = isAlert  ? FormatConnectionAlertText(next) : std::wstring();
+                if (wasAlert != isAlert || prevText != nextText ||
+                    (isAlert && (prev.level != next.level ||
+                                 prev.pingWarning != next.pingWarning || prev.pingCritical != next.pingCritical ||
+                                 prev.lossWarning != next.lossWarning || prev.lossCritical != next.lossCritical))) {
+                    activeAlertChanged = true;
+                }
             }
         }
         RebuildSnapshotLocked();
-        if (anyAlertTransition) {
+        if (activeAlertChanged) {
             cb = notifyCallback_;
         }
     }

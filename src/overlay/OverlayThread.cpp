@@ -227,18 +227,24 @@ void OverlayThread::HandleStateChanged() {
 }
 
 void OverlayThread::HandleToggleVisibility() {
-    gamePolicy_.ApplyManualToggle(overlayWindow_.IsVisible());
+    const bool wasWindowVisible = overlayWindow_.IsVisible();
+    gamePolicy_.ApplyManualToggle(wasWindowVisible);
     const auto decision = gamePolicy_.Evaluate(gamePolicy_.IsGameActiveDebounced(), GameDetectionPolicy::Clock::now());
     overlayVisible_ = decision.shouldBeVisible;
     if (!overlayVisible_ && editMode_) {
         editMode_ = false;
         overlayWindow_.ApplyWindowStyles(settings_, editMode_);
     }
+    if (!wasWindowVisible && overlayVisible_ && settings_.overlayEnabled && settings_.showConnectionWarning && connectionHealthSampler_) {
+        connectionHealthSampler_();
+        snapshot_ = stateStore_.GetSnapshot();
+    }
     UpdateVisibilityAndRender();
     settingsWindow_.RefreshDiagnostics();
 }
 
 void OverlayThread::HandleToggleEditMode() {
+    const bool wasWindowVisible = overlayWindow_.IsVisible();
     editMode_ = !editMode_;
     if (editMode_ && !overlayVisible_) {
         gamePolicy_.SetManualOverride(ManualOverride::ForceShow);
@@ -246,6 +252,10 @@ void OverlayThread::HandleToggleEditMode() {
     }
     overlayWindow_.ApplyWindowStyles(settings_, editMode_);
     overlayWindow_.BindActiveState(&settings_, editMode_);
+    if (!wasWindowVisible && (overlayVisible_ || editMode_) && settings_.overlayEnabled && settings_.showConnectionWarning && connectionHealthSampler_) {
+        connectionHealthSampler_();
+        snapshot_ = stateStore_.GetSnapshot();
+    }
     UpdateVisibilityAndRender();
     settingsWindow_.RefreshDiagnostics();
 }
@@ -259,6 +269,10 @@ void OverlayThread::HandleToggleClickThrough() {
 }
 
 void OverlayThread::HandleOpenSettings() {
+    if (connectionHealthSampler_) {
+        connectionHealthSampler_();
+        snapshot_ = stateStore_.GetSnapshot();
+    }
     SettingsWindow::Callbacks cb;
     cb.onApplySettings    = [this](const Settings& next) { HandleApplySettings(next); };
     cb.onRestoreDefaults  = [this]() { HandleRestoreDefaults(); };
@@ -375,6 +389,10 @@ void OverlayThread::HandleProcessScanTimer() {
             editMode_ = false;
             overlayWindow_.ApplyWindowStyles(settings_, editMode_);
         }
+        if (overlayVisible_ && !prevVisible && settings_.overlayEnabled && settings_.showConnectionWarning && connectionHealthSampler_) {
+            connectionHealthSampler_();
+            snapshot_ = stateStore_.GetSnapshot();
+        }
         UpdateVisibilityAndRender();
     }
 
@@ -384,7 +402,7 @@ void OverlayThread::HandleProcessScanTimer() {
 }
 
 void OverlayThread::HandleAnimationTimer() {
-    if (!overlayVisible_ || !snapshot_.hasSpeakingMember || !settings_.speakingHighlight || !settings_.speakingPulse) {
+    if (!overlayWindow_.IsVisible() || !snapshot_.hasSpeakingMember || !settings_.speakingHighlight || !settings_.speakingPulse) {
         UpdateAnimationTimer();
         return;
     }
@@ -399,7 +417,7 @@ void OverlayThread::UpdateAnimationTimer() {
     if (!overlayWindow_.GetHwnd()) {
         return;
     }
-    const bool needAnim = overlayVisible_ &&
+    const bool needAnim = overlayWindow_.IsVisible() &&
                           snapshot_.hasSpeakingMember &&
                           settings_.speakingHighlight &&
                           settings_.speakingPulse;
@@ -414,7 +432,7 @@ void OverlayThread::UpdateAnimationTimer() {
 }
 
 void OverlayThread::HandleConnectionHealthTimer() {
-    if (!overlayVisible_ || !snapshot_.connected || !settings_.showConnectionWarning || !connectionHealthSampler_) {
+    if (!overlayWindow_.IsVisible() || !snapshot_.connected || !settings_.showConnectionWarning || !connectionHealthSampler_) {
         UpdateConnectionHealthTimer();
         return;
     }
@@ -425,7 +443,7 @@ void OverlayThread::UpdateConnectionHealthTimer() {
     if (!overlayWindow_.GetHwnd()) {
         return;
     }
-    const bool needPoll = overlayVisible_ &&
+    const bool needPoll = overlayWindow_.IsVisible() &&
                           snapshot_.connected &&
                           settings_.showConnectionWarning &&
                           static_cast<bool>(connectionHealthSampler_);
@@ -471,6 +489,29 @@ DiagnosticsInfo OverlayThread::BuildDiagnostics() const {
     info.activeGame       = activeMatchedGame_;
     info.editModeActive   = editMode_;
     info.overlayVisible   = overlayWindow_.IsVisible();
+    if (!snapshot_.connected) {
+        info.connectionHealth = "Disconnected";
+    } else {
+        const auto& ch = snapshot_.connectionHealth;
+        if (ch.level == ConnectionHealthLevel::Unknown) {
+            info.connectionHealth = "Connected (metrics pending)";
+        } else {
+            const char* lvl = (ch.level == ConnectionHealthLevel::Critical) ? "Critical"
+                            : (ch.level == ConnectionHealthLevel::Warning)  ? "Warning"
+                                                                            : "Normal";
+            std::string detail = lvl;
+            detail += " (";
+            if (ch.hasPacketLoss) {
+                detail += "Loss " + utf8::ToUtf8(FormatPacketLossPercentFixed1(ch.packetLossPct)) + "%";
+            }
+            if (ch.hasPing) {
+                if (ch.hasPacketLoss) detail += ", ";
+                detail += "Ping " + std::to_string(ch.pingMs) + " ms";
+            }
+            detail += ")";
+            info.connectionHealth = std::move(detail);
+        }
+    }
     return info;
 }
 

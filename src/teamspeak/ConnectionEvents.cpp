@@ -106,14 +106,17 @@ void ConnectionEvents::RefreshSelfConnectionHealth(std::uint64_t handlerId) {
     if (!state_.GetConnectionContext(handlerId, localId, myChId) || localId == 0) {
         return;
     }
+    if (!api_.IsConnectionEstablished(handlerId)) {
+        return;
+    }
 
     bool hasPing       = false;
     std::uint64_t ping = 0;
     bool hasLoss       = false;
     double lossPct     = 0.0;
-    if (api_.QuerySelfConnectionMetrics(handlerId, localId, hasPing, ping, hasLoss, lossPct)) {
-        state_.UpdateConnectionHealth(handlerId, hasPing, ping, hasLoss, lossPct);
-    }
+    api_.QuerySelfConnectionMetrics(handlerId, localId, hasPing, ping, hasLoss, lossPct);
+    // Always forward result (even if unavailable -> Unknown) so stale warnings clear if metrics become unavailable.
+    state_.UpdateConnectionHealth(handlerId, hasPing, ping, hasLoss, lossPct);
 }
 
 } // namespace ts3vo

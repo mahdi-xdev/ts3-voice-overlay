@@ -34,6 +34,7 @@ public:
 
     std::uint64_t SelectActiveHandler() const;
     std::vector<ConnectionOption> ListConnections() const;
+    std::map<std::uint64_t, ConnectionState>& MutableConnections() { return connections_; }
 
     // Clears talking state across all members of a connection (e.g. on channel change/reset)
     void ResetChannel(std::uint64_t handlerId, std::uint64_t newChannelId, const std::string& channelName);

@@ -19,6 +19,7 @@ struct DiagnosticsInfo {
     std::string logPath;
     std::string hotkeyStatus;
     std::string activeGame;
+    std::string connectionHealth;
     bool        editModeActive = false;
     bool        overlayVisible = false;
 };

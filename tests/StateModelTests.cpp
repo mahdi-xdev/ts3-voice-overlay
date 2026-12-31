@@ -2,6 +2,7 @@
 #include "core/UserState.h"
 #include "overlay/OverlayLayout.h"
 
+#include <clocale>
 #include <cstdlib>
 #include <iostream>
 #include <string>
@@ -393,6 +394,17 @@ int main() {
     CHECK(critBoth.lossCritical && critBoth.pingCritical);
     CHECK(FormatConnectionAlertText(critBoth) == L"12% \u00B7 999+ms");
 
+    // 10% boundary continuity & comma-decimal LC_NUMERIC immunity (e.g. inside Qt host process):
+    const char* prevLocale = std::setlocale(LC_NUMERIC, nullptr);
+    const std::string savedLocale = prevLocale ? prevLocale : "C";
+    std::setlocale(LC_NUMERIC, "de_DE.UTF-8"); // May succeed on Windows 10/11 UCRT; safe either way
+    CHECK(FormatPacketLossPercentFixed1(3.2) == L"3.2");
+    CHECK(FormatConnectionAlertText(EvaluateConnectionHealth(true, 40, true, 9.94, thr)) == L"PL 9.9%");
+    CHECK(FormatConnectionAlertText(EvaluateConnectionHealth(true, 40, true, 9.96, thr)) == L"PL 10%");
+    CHECK(FormatConnectionAlertText(EvaluateConnectionHealth(true, 40, true, 10.01, thr)) == L"PL 10%");
+    CHECK(FormatConnectionAlertText(EvaluateConnectionHealth(true, 40, true, 99.9, thr)) == L"PL 100%");
+    std::setlocale(LC_NUMERIC, savedLocale.c_str());
+
     // StateStore noise suppression: healthy fluctuations trigger 0 UI notifications.
     store.SetConnectionHealthThresholds(thr);
     store.SetConnectionEstablished(5, "NetTest", 50, 500, "Voice", { MemberState{ 50, "Ali" } });
@@ -447,17 +459,32 @@ int main() {
     store.SetConnectionDisconnected(5);
     CHECK(store.GetSnapshot().connectionHealth.level == ConnectionHealthLevel::Unknown);
 
-    // Threshold lowering triggers immediate re-evaluation on active connection.
-    store.SetConnectionEstablished(6, "ThrTest", 60, 600, "Room", { MemberState{ 60, "Ali" } });
+    // Flush grid alignment & large-font (18pt) non-clipping geometry for connection alert strip:
+    CHECK(warnLay.connectionAlertIconRect.left == warnLay.rows[0].avatarRect.left);
+    const auto bigFontAlertLay = ComputeOverlayLayout(warnSnap, extremeNarrow, 144, false);
+    CHECK(bigFontAlertLay.showConnectionAlert);
+    CHECK(bigFontAlertLay.connectionAlertRect.Height() >= 31.0f); // 18pt * 1.5 * 0.80 * 1.55 => >= 33px unclipped!
+    CHECK(bigFontAlertLay.connectionAlertIconRect.right <= bigFontAlertLay.connectionAlertTextRect.left);
+    CHECK(bigFontAlertLay.connectionAlertRect.bottom <= bigFontAlertLay.height);
+
+    // Threshold lowering triggers immediate re-evaluation across BOTH active AND background server tabs!
+    store.SetConnectionEstablished(6, "ThrActive", 60, 600, "RoomA", { MemberState{ 60, "Ali" } });
+    store.SetConnectionEstablished(7, "ThrBackground", 70, 700, "RoomB", { MemberState{ 70, "Reza" } });
     store.SetCurrentTabHandler(6);
     store.UpdateConnectionHealth(6, true, 90, true, 1.2);
+    store.UpdateConnectionHealth(7, true, 95, true, 1.4);
     CHECK(!store.GetSnapshot().connectionHealth.IsAlert());
     const int beforeThrNotify = notifyCount;
     store.SetConnectionHealthThresholds(ConnectionHealthThresholds{ 80, 150, 1.0, 3.0 });
     CHECK(notifyCount == beforeThrNotify + 1);
     CHECK(store.GetSnapshot().connectionHealth.level == ConnectionHealthLevel::Warning);
     CHECK(store.GetSnapshot().connectionHealth.lossWarning && store.GetSnapshot().connectionHealth.pingWarning);
+    // Switch to background Tab 7 -> must ALREADY be re-evaluated to Warning without waiting for another poll!
+    store.SetCurrentTabHandler(7);
+    CHECK(store.GetSnapshot().connectionHealth.level == ConnectionHealthLevel::Warning);
+    CHECK(store.GetSnapshot().connectionHealth.lossWarning && store.GetSnapshot().connectionHealth.pingWarning);
     store.SetConnectionDisconnected(6);
+    store.SetConnectionDisconnected(7);
 
     std::cout << "StateModelTests passed.\n";
     return 0;

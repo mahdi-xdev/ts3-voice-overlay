@@ -277,40 +277,68 @@ bool TeamSpeakApiAdapter::QuerySelfConnectionMetrics(std::uint64_t handlerId,
             outPingMs  = ping;
         }
     }
+    if (!outHasPing && funcs_.getConnectionVariableAsDouble) {
+        double pingDbl = 0.0;
+        const unsigned int err = funcs_.getConnectionVariableAsDouble(handlerId, localClientId, CONNECTION_PING, &pingDbl);
+        if (err == ERROR_ok && std::isfinite(pingDbl) && pingDbl >= 0.0 && pingDbl <= 60000.0) {
+            outHasPing = true;
+            outPingMs  = static_cast<std::uint64_t>(std::llround(pingDbl));
+        }
+    }
 
     const char* lossSource = "none";
     if (funcs_.getConnectionVariableAsDouble) {
-        auto tryPctProperty = [&](std::size_t flag, double scale, const char* label, double maxRaw) -> bool {
+        auto queryBounded = [&](std::size_t flag, double maxRaw, double& outVal) -> bool {
             double raw = 0.0;
             const unsigned int err = funcs_.getConnectionVariableAsDouble(handlerId, localClientId, flag, &raw);
             if (err == ERROR_ok && std::isfinite(raw) && raw >= 0.0 && raw <= maxRaw) {
-                outHasPacketLoss = true;
-                outPacketLossPct = raw * scale;
-                lossSource       = label;
+                outVal = raw;
                 return true;
             }
             return false;
         };
 
-        // SDK public_definitions.h defines CONNECTION_PACKETLOSS_TOTAL / _SPEECH in percentage points [0, 100],
-        // and SERVER2CLIENT / CLIENT2SERVER packetloss as probabilities [0, 1].
-        if (!tryPctProperty(CONNECTION_PACKETLOSS_TOTAL, 1.0, "total", 100.0)) {
-            if (!tryPctProperty(CONNECTION_PACKETLOSS_SPEECH, 1.0, "speech", 100.0)) {
-                double s2c = -1.0;
-                double c2s = -1.0;
-                const bool s2cOk = (funcs_.getConnectionVariableAsDouble(
-                                        handlerId, localClientId, CONNECTION_SERVER2CLIENT_PACKETLOSS_TOTAL, &s2c) == ERROR_ok &&
-                                    std::isfinite(s2c) && s2c >= 0.0 && s2c <= 1.0);
-                const bool c2sOk = (funcs_.getConnectionVariableAsDouble(
-                                        handlerId, localClientId, CONNECTION_CLIENT2SERVER_PACKETLOSS_TOTAL, &c2s) == ERROR_ok &&
-                                    std::isfinite(c2s) && c2s >= 0.0 && c2s <= 1.0);
-                if (s2cOk || c2sOk) {
-                    const double worstRatio = (s2cOk && c2sOk) ? (s2c > c2s ? s2c : c2s) : (s2cOk ? s2c : c2s);
-                    outHasPacketLoss = true;
-                    outPacketLossPct = worstRatio * 100.0;
-                    lossSource       = "s2c_c2s";
-                }
+        // Combine direct percentage-point metrics [0, 100] (TOTAL + 5s rolling SPEECH) with directional
+        // probabilities [0, 1] * 100 (S2C / C2S TOTAL & SPEECH). Taking the maximum valid metric catches
+        // both silent-channel keepalive loss and active voice-burst drops, and self-calibrates even if
+        // a ClientLib build reports CONNECTION_PACKETLOSS_TOTAL as a [0, 1] ratio.
+        double bestPct = 0.0;
+        bool   anyLoss = false;
+
+        double val = 0.0;
+        if (queryBounded(CONNECTION_PACKETLOSS_TOTAL, 100.0, val)) {
+            bestPct    = val;
+            anyLoss    = true;
+            lossSource = "total";
+        }
+        if (queryBounded(CONNECTION_PACKETLOSS_SPEECH, 100.0, val)) {
+            if (!anyLoss || val > bestPct) {
+                bestPct    = val;
+                lossSource = "speech";
             }
+            anyLoss = true;
+        }
+
+        const std::size_t probFlags[4] = {
+            CONNECTION_SERVER2CLIENT_PACKETLOSS_TOTAL,
+            CONNECTION_CLIENT2SERVER_PACKETLOSS_TOTAL,
+            CONNECTION_SERVER2CLIENT_PACKETLOSS_SPEECH,
+            CONNECTION_CLIENT2SERVER_PACKETLOSS_SPEECH
+        };
+        for (std::size_t flag : probFlags) {
+            if (queryBounded(flag, 1.0, val)) {
+                const double pct = val * 100.0;
+                if (!anyLoss || pct > bestPct) {
+                    bestPct    = pct;
+                    lossSource = "directional_prob";
+                }
+                anyLoss = true;
+            }
+        }
+
+        if (anyLoss) {
+            outHasPacketLoss = true;
+            outPacketLossPct = std::clamp(bestPct, 0.0, 100.0);
         }
     }
 

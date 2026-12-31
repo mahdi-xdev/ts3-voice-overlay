@@ -95,20 +95,71 @@ enum ControlId : int {
 int ParseIntBounded(HWND edit, int fallback, int minVal, int maxVal) {
     wchar_t buf[64]{};
     GetWindowTextW(edit, buf, static_cast<int>(std::size(buf)));
+    const wchar_t* p = buf;
+    while (*p == L' ' || *p == L'\t') {
+        ++p;
+    }
+    if (*p == L'\0') {
+        return fallback;
+    }
     wchar_t* end = nullptr;
-    const long val = std::wcstol(buf, &end, 10);
-    if (end == buf) {
+    const long val = std::wcstol(p, &end, 10);
+    if (end == p) {
         return fallback;
     }
     return std::clamp(static_cast<int>(val), minVal, maxVal);
 }
 
+// Locale-independent decimal parser: immune to Qt host LC_NUMERIC comma locales and accepts
+// either '.' or ',' decimal separator (plus optional trailing '%' and whitespace).
+bool ParseLocaleIndependentDouble(std::wstring_view raw, double& outValue) {
+    std::size_t i = 0;
+    while (i < raw.size() && (raw[i] == L' ' || raw[i] == L'\t')) {
+        ++i;
+    }
+    std::size_t end = raw.size();
+    while (end > i && (raw[end - 1] == L' ' || raw[end - 1] == L'\t' || raw[end - 1] == L'%')) {
+        --end;
+    }
+    if (i >= end) {
+        return false;
+    }
+
+    double intPart  = 0.0;
+    double fracPart = 0.0;
+    double fracDiv  = 1.0;
+    bool   sawDigit = false;
+    bool   inFrac   = false;
+
+    for (std::size_t k = i; k < end; ++k) {
+        const wchar_t ch = raw[k];
+        if (ch >= L'0' && ch <= L'9') {
+            sawDigit = true;
+            const int d = static_cast<int>(ch - L'0');
+            if (!inFrac) {
+                intPart = intPart * 10.0 + static_cast<double>(d);
+            } else {
+                fracDiv *= 10.0;
+                fracPart += static_cast<double>(d) / fracDiv;
+            }
+        } else if (!inFrac && (ch == L'.' || ch == L',' || ch == L'\u066B')) {
+            inFrac = true;
+        } else {
+            return false;
+        }
+    }
+    if (!sawDigit) {
+        return false;
+    }
+    outValue = intPart + fracPart;
+    return std::isfinite(outValue);
+}
+
 double ParseDoubleBounded(HWND edit, double fallback, double minVal, double maxVal) {
     wchar_t buf[64]{};
     GetWindowTextW(edit, buf, static_cast<int>(std::size(buf)));
-    wchar_t* end = nullptr;
-    const double val = std::wcstod(buf, &end);
-    if (end == buf || !std::isfinite(val)) {
+    double val = 0.0;
+    if (!ParseLocaleIndependentDouble(buf, val)) {
         return fallback;
     }
     return std::clamp(val, minVal, maxVal);
@@ -320,6 +371,7 @@ void SettingsWindow::RefreshDiagnostics() {
     ss << L"TeamSpeak ClientLib: " << utf8::ToWide(info.clientLibVersion) << L"\r\n";
     ss << L"Overlay Visible: " << (info.overlayVisible ? L"Yes" : L"No")
        << L" | Edit Mode: " << (info.editModeActive ? L"On" : L"Off") << L"\r\n";
+    ss << L"Connection Health: " << (info.connectionHealth.empty() ? L"(unknown)" : utf8::ToWide(info.connectionHealth)) << L"\r\n";
     ss << L"Active Game Match: " << (info.activeGame.empty() ? L"(none)" : utf8::ToWide(info.activeGame)) << L"\r\n";
     ss << L"Hotkeys: " << utf8::ToWide(info.hotkeyStatus) << L"\r\n";
     ss << L"Settings File: " << utf8::ToWide(info.settingsPath) << L"\r\n";
@@ -401,9 +453,9 @@ void SettingsWindow::BuildControls() {
     AddControl(L"BUTTON", L"Show packet-loss / ping warning badge (amber/orange)", BS_AUTOCHECKBOX, 0, px, py + 206, 420, 22, IDC_CHK_CONN_WARN, 0);
 
     AddControl(L"STATIC", L"Packet loss \u2265 (%):", 0, 0, px + 20, py + 236, 118, 20, -1, 0);
-    AddControl(L"EDIT", L"2.0", WS_BORDER, 0, px + 142, py + 233, 56, 24, IDC_EDT_LOSS_WARN, 0);
+    AddControl(L"EDIT", L"2.0", ES_AUTOHSCROLL | WS_BORDER, 0, px + 142, py + 233, 56, 24, IDC_EDT_LOSS_WARN, 0);
     AddControl(L"STATIC", L"Ping \u2265 (ms):", 0, 0, px + 220, py + 236, 86, 20, -1, 0);
-    AddControl(L"EDIT", L"120", ES_NUMBER | WS_BORDER, 0, px + 310, py + 233, 64, 24, IDC_EDT_PING_WARN, 0);
+    AddControl(L"EDIT", L"120", ES_NUMBER | ES_AUTOHSCROLL | WS_BORDER, 0, px + 310, py + 233, 64, 24, IDC_EDT_PING_WARN, 0);
 
     AddControl(L"STATIC", L"Scope: Displays members in your current voice channel only (per server tab).",
                0, 0, px, py + 272, 490, 34, -1, 0);
@@ -606,9 +658,7 @@ void SettingsWindow::LoadSettingsIntoControls(const Settings& s) {
     setChk(IDC_CHK_SHOW_DISCONNECTED, s.showDisconnectedUi);
     setChk(IDC_CHK_SORT_SPEAKING, s.sortSpeakingFirst);
     setChk(IDC_CHK_CONN_WARN, s.showConnectionWarning);
-    wchar_t lossBuf[32]{};
-    std::swprintf(lossBuf, std::size(lossBuf), L"%.1f", s.packetLossWarningPct);
-    SetWindowTextW(GetDlgItem(hwnd_, IDC_EDT_LOSS_WARN), lossBuf);
+    SetWindowTextW(GetDlgItem(hwnd_, IDC_EDT_LOSS_WARN), FormatPacketLossPercentFixed1(s.packetLossWarningPct).c_str());
     setInt(IDC_EDT_PING_WARN, s.pingWarningMs);
 
     // Appearance
@@ -683,14 +733,16 @@ bool SettingsWindow::ReadControlsIntoSettings(Settings& outSettings, std::wstrin
     s.showDisconnectedUi    = getChk(IDC_CHK_SHOW_DISCONNECTED);
     s.sortSpeakingFirst     = getChk(IDC_CHK_SORT_SPEAKING);
     s.showConnectionWarning = getChk(IDC_CHK_CONN_WARN);
-    s.packetLossWarningPct  = ParseDoubleBounded(GetDlgItem(hwnd_, IDC_EDT_LOSS_WARN), s.packetLossWarningPct, 0.5, 50.0);
-    s.pingWarningMs         = ParseIntBounded(GetDlgItem(hwnd_, IDC_EDT_PING_WARN), s.pingWarningMs, 50, 1000);
-    if (s.packetLossCriticalPct < s.packetLossWarningPct) {
-        s.packetLossCriticalPct = (std::min)(100.0, s.packetLossWarningPct * 2.0);
+    const double newLossWarn = ParseDoubleBounded(GetDlgItem(hwnd_, IDC_EDT_LOSS_WARN), s.packetLossWarningPct, 0.5, 50.0);
+    const int    newPingWarn = ParseIntBounded(GetDlgItem(hwnd_, IDC_EDT_PING_WARN), s.pingWarningMs, 50, 1000);
+    if (std::abs(newLossWarn - workingSettings_.packetLossWarningPct) >= 1e-4) {
+        s.packetLossCriticalPct = (std::min)(100.0, (std::max)(newLossWarn + 1.0, std::round(newLossWarn * 2.5 * 10.0) / 10.0));
     }
-    if (s.pingCriticalMs < s.pingWarningMs) {
-        s.pingCriticalMs = (std::min)(2000, s.pingWarningMs + 80);
+    if (newPingWarn != workingSettings_.pingWarningMs) {
+        s.pingCriticalMs = (std::min)(2000, (std::max)(newPingWarn + 40, static_cast<int>(std::lround(newPingWarn * (200.0 / 120.0)))));
     }
+    s.packetLossWarningPct = newLossWarn;
+    s.pingWarningMs        = newPingWarn;
 
     // Appearance
     s.opacityPercent     = static_cast<int>(SendMessageW(GetDlgItem(hwnd_, IDC_SLD_OPACITY), TBM_GETPOS, 0, 0));

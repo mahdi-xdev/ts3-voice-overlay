@@ -42,6 +42,8 @@ struct MockClientVars {
 struct MockConnMetrics {
     unsigned int pingErr       = ERROR_ok;
     uint64       ping          = 35;
+    unsigned int pingDblErr    = ERROR_parameter_not_found;
+    double       pingDbl       = 0.0;
     unsigned int totalLossErr  = ERROR_ok;
     double       totalLoss     = 0.0;
     unsigned int speechLossErr = ERROR_parameter_not_found;
@@ -295,6 +297,10 @@ unsigned int MockGetConnVarDouble(uint64 scHandlerID, anyID clientID, size_t fla
     }
     const auto& cm = it->second.connMetrics;
     switch (flag) {
+        case CONNECTION_PING:
+            if (cm.pingDblErr != ERROR_ok) return cm.pingDblErr;
+            *result = cm.pingDbl;
+            return ERROR_ok;
         case CONNECTION_PACKETLOSS_TOTAL:
             if (cm.totalLossErr != ERROR_ok) return cm.totalLossErr;
             *result = cm.totalLoss;
@@ -500,6 +506,28 @@ int main() {
     CHECK(snap.connectionHealth.lossWarning);
     CHECK(FormatConnectionAlertText(snap.connectionHealth) == L"PL 3.8%");
 
+    // Voice-burst SPEECH loss (4.2%) caught even while diluted TOTAL is still low (0.4%)!
+    h1.connMetrics.totalLoss     = 0.4;
+    h1.connMetrics.speechLossErr = ERROR_ok;
+    h1.connMetrics.speechLoss    = 4.2;
+    h1.connMetrics.ping          = 48;
+    connEvents.RefreshSelfConnectionHealth(1);
+    snap = store.GetSnapshot();
+    CHECK(snap.connectionHealth.level == ConnectionHealthLevel::Warning);
+    CHECK(FormatConnectionAlertText(snap.connectionHealth) == L"PL 4.2%");
+
+    // Self-calibration when a ClientLib build reports CONNECTION_PACKETLOSS_TOTAL as [0..1] ratio (0.055)
+    // alongside directional S2C probability (0.055) -> calibrates accurately to 5.5% Critical!
+    h1.connMetrics.totalLoss     = 0.055;
+    h1.connMetrics.speechLossErr = ERROR_parameter_not_found;
+    h1.connMetrics.s2cLossErr    = ERROR_ok;
+    h1.connMetrics.s2cLoss       = 0.055;
+    connEvents.RefreshSelfConnectionHealth(1);
+    snap = store.GetSnapshot();
+    CHECK(snap.connectionHealth.level == ConnectionHealthLevel::Critical);
+    CHECK(FormatConnectionAlertText(snap.connectionHealth) == L"PL 5.5%");
+    h1.connMetrics.s2cLossErr = ERROR_parameter_not_found;
+
     // Glitch totalLoss (1e21) falls back cleanly to speech packet loss (6.2% -> Critical)!
     h1.connMetrics.totalLoss     = 1e21;
     h1.connMetrics.speechLossErr = ERROR_ok;
@@ -509,19 +537,30 @@ int main() {
     CHECK(snap.connectionHealth.level == ConnectionHealthLevel::Critical);
     CHECK(FormatConnectionAlertText(snap.connectionHealth) == L"PL 6.2%");
 
-    // Fallback to S2C / C2S probabilities (0.045 -> 4.5%) when TOTAL & SPEECH unavailable.
+    // Fallback to S2C / C2S probabilities (0.045 -> 4.5%) + Double CONNECTION_PING fallback (160.2 -> 160ms).
+    h1.connMetrics.pingErr       = ERROR_parameter_invalid;
+    h1.connMetrics.pingDblErr    = ERROR_ok;
+    h1.connMetrics.pingDbl       = 160.2;
     h1.connMetrics.totalLossErr  = ERROR_parameter_not_found;
     h1.connMetrics.speechLossErr = ERROR_parameter_not_found;
     h1.connMetrics.s2cLossErr    = ERROR_ok;
     h1.connMetrics.s2cLoss       = 0.015;
     h1.connMetrics.c2sLossErr    = ERROR_ok;
     h1.connMetrics.c2sLoss       = 0.045;
-    h1.connMetrics.ping          = 160;
     connEvents.RefreshSelfConnectionHealth(1);
     snap = store.GetSnapshot();
     CHECK(snap.connectionHealth.level == ConnectionHealthLevel::Warning);
     CHECK(snap.connectionHealth.lossWarning && snap.connectionHealth.pingWarning);
     CHECK(FormatConnectionAlertText(snap.connectionHealth) == L"4.5% \u00B7 160ms");
+
+    // Stale warning clears to Unknown if SDK metrics temporarily become unavailable (never freezes old alert!).
+    h1.connMetrics.pingDblErr = ERROR_no_cached_connection_info;
+    h1.connMetrics.s2cLossErr = ERROR_no_cached_connection_info;
+    h1.connMetrics.c2sLossErr = ERROR_no_cached_connection_info;
+    connEvents.RefreshSelfConnectionHealth(1);
+    snap = store.GetSnapshot();
+    CHECK(snap.connectionHealth.level == ConnectionHealthLevel::Unknown);
+    CHECK(!snap.connectionHealth.IsAlert());
 
     connEvents.OnConnectStatusChanged(1, STATUS_CONNECTING, ERROR_ok);
     snap = store.GetSnapshot();

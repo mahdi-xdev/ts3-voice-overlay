@@ -61,6 +61,15 @@ ConnectionHealth EvaluateConnectionHealth(bool hasPing,
     return out;
 }
 
+std::wstring FormatPacketLossPercentFixed1(double pct) {
+    if (!std::isfinite(pct) || pct <= 0.0) {
+        return L"0.0";
+    }
+    const double clamped = (std::min)(100.0, pct);
+    const int tenths = static_cast<int>(std::lround(clamped * 10.0));
+    return std::to_wstring(tenths / 10) + L"." + std::to_wstring(tenths % 10);
+}
+
 std::wstring FormatConnectionAlertText(const ConnectionHealth& health) {
     if (!health.IsAlert()) {
         return {};
@@ -69,23 +78,23 @@ std::wstring FormatConnectionAlertText(const ConnectionHealth& health) {
     const bool showLoss = health.hasPacketLoss && health.lossWarning;
     const bool showPing = health.hasPing && health.pingWarning;
 
+    // Pure integer formatting: 100% immune to Qt host LC_NUMERIC comma locales and avoids
+    // "10.0%" vs "10%" width discontinuity around 9.95%..10.0%.
     auto formatLoss = [](double pct) -> std::wstring {
-        wchar_t buf[32]{};
-        if (pct >= 10.0) {
-            std::swprintf(buf, std::size(buf), L"%.0f%%", pct);
-        } else {
-            std::swprintf(buf, std::size(buf), L"%.1f%%", pct);
+        const double clamped = std::clamp(pct, 0.0, 100.0);
+        const int tenths = static_cast<int>(std::lround(clamped * 10.0));
+        if (tenths >= 100) {
+            const int whole = (std::min)(100, (tenths + 5) / 10);
+            return std::to_wstring(whole) + L"%";
         }
-        return buf;
+        return std::to_wstring(tenths / 10) + L"." + std::to_wstring(tenths % 10) + L"%";
     };
 
     auto formatPing = [](std::uint64_t ms) -> std::wstring {
         if (ms > 999) {
             return L"999+ms";
         }
-        wchar_t buf[32]{};
-        std::swprintf(buf, std::size(buf), L"%llums", static_cast<unsigned long long>(ms));
-        return buf;
+        return std::to_wstring(ms) + L"ms";
     };
 
     if (showLoss && showPing) {

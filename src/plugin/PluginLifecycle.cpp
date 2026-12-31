@@ -35,9 +35,6 @@ void SetFunctionPointers(const TS3Functions& funcs) {
     std::lock_guard<std::mutex> lock(g_lifecycleMutex);
     g_pendingFuncs = funcs;
     g_hasFuncs     = true;
-    if (g_context) {
-        g_context->api.SetFunctions(funcs);
-    }
 }
 
 void RegisterPluginId(const char* id) {
@@ -100,6 +97,15 @@ int Initialize() {
     if (loadRes.recoveredCorrupt) {
         Logger::Instance().Warn("Lifecycle", "Recovered from malformed settings.json: " + loadRes.errorMessage);
     }
+
+    // Apply persisted sorting & connection-health thresholds BEFORE building initial connection snapshots.
+    ctx->stateStore.SetSortSpeakingFirst(loadRes.settings.sortSpeakingFirst);
+    ctx->stateStore.SetConnectionHealthThresholds(ConnectionHealthThresholds{
+        loadRes.settings.pingWarningMs,
+        loadRes.settings.pingCriticalMs,
+        loadRes.settings.packetLossWarningPct,
+        loadRes.settings.packetLossCriticalPct
+    });
 
     // Connect StateStore notifications to non-blocking UI thread message posts.
     OverlayThread* uiThreadPtr = &ctx->overlayThread;

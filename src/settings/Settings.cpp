@@ -179,11 +179,11 @@ void Settings::Validate() {
     avatarSizePx         = std::clamp(avatarSizePx, 14, 48);
     fontSizePt            = std::clamp(fontSizePt, 8, 18);
     pingWarningMs         = std::clamp(pingWarningMs, 50, 1000);
-    pingCriticalMs        = std::clamp(pingCriticalMs, pingWarningMs, 2000);
+    pingCriticalMs        = std::clamp(pingCriticalMs, (std::min)(2000, pingWarningMs + 20), 2000);
     if (!IsFiniteInRange(packetLossWarningPct))  packetLossWarningPct  = 2.0;
     if (!IsFiniteInRange(packetLossCriticalPct)) packetLossCriticalPct = 5.0;
     packetLossWarningPct  = std::clamp(packetLossWarningPct, 0.5, 50.0);
-    packetLossCriticalPct = std::clamp(packetLossCriticalPct, packetLossWarningPct, 100.0);
+    packetLossCriticalPct = std::clamp(packetLossCriticalPct, (std::min)(100.0, packetLossWarningPct + 0.5), 100.0);
     startDebounceSeconds  = std::clamp(startDebounceSeconds, 0, 30);
     exitGraceSeconds     = std::clamp(exitGraceSeconds, 0, 60);
 
