@@ -36,6 +36,8 @@ struct MockClientVars {
     int         outputMuted     = MUTEOUTPUT_NONE;
     int         outputOnlyMuted = MUTEOUTPUT_NONE;
     int         isRecording     = 0;
+    int         inputHardware   = HARDWAREINPUT_ENABLED;
+    int         outputHardware  = HARDWAREOUTPUT_ENABLED;
     bool        varsUnavailable = false;
 };
 
@@ -65,12 +67,15 @@ struct MockServerHandler {
     // Separate authoritative local self-variables (updated BEFORE server echo round-trip!)
     bool        enableSelfVars        = true;
     bool        selfRecordingSupported = true;
+    bool        selfHardwareSupported  = true;
     std::string selfNickname;
     int         selfTalking           = STATUS_NOT_TALKING;
     int         selfInputMuted        = MUTEINPUT_NONE;
     int         selfOutputMuted       = MUTEOUTPUT_NONE;
     int         selfOutputOnlyMuted   = MUTEOUTPUT_NONE;
     int         selfIsRecording       = 0;
+    int         selfInputHardware     = HARDWAREINPUT_ENABLED;
+    int         selfOutputHardware    = HARDWAREOUTPUT_ENABLED;
 };
 
 struct MockTs3Env {
@@ -235,6 +240,8 @@ unsigned int MockGetClientVarInt(uint64 scHandlerID, anyID clientID, size_t flag
         case CLIENT_OUTPUT_MUTED:     *result = cv.outputMuted;     return ERROR_ok;
         case CLIENT_OUTPUTONLY_MUTED: *result = cv.outputOnlyMuted; return ERROR_ok;
         case CLIENT_IS_RECORDING:     *result = cv.isRecording;     return ERROR_ok;
+        case CLIENT_INPUT_HARDWARE:   *result = cv.inputHardware;   return ERROR_ok;
+        case CLIENT_OUTPUT_HARDWARE:  *result = cv.outputHardware;  return ERROR_ok;
         default:                      return ERROR_parameter_not_found;
     }
 }
@@ -250,6 +257,14 @@ unsigned int MockGetClientSelfVarInt(uint64 scHandlerID, size_t flag, int* resul
         case CLIENT_INPUT_MUTED:      *result = h.selfInputMuted;      return ERROR_ok;
         case CLIENT_OUTPUT_MUTED:     *result = h.selfOutputMuted;     return ERROR_ok;
         case CLIENT_OUTPUTONLY_MUTED: *result = h.selfOutputOnlyMuted; return ERROR_ok;
+        case CLIENT_INPUT_HARDWARE:
+            if (!h.selfHardwareSupported) return ERROR_parameter_invalid;
+            *result = h.selfInputHardware;
+            return ERROR_ok;
+        case CLIENT_OUTPUT_HARDWARE:
+            if (!h.selfHardwareSupported) return ERROR_parameter_invalid;
+            *result = h.selfOutputHardware;
+            return ERROR_ok;
         case CLIENT_IS_RECORDING:
             if (!h.selfRecordingSupported) return ERROR_parameter_invalid;
             *result = h.selfIsRecording;
@@ -490,6 +505,79 @@ int main() {
 
     clientEvents.OnClientDisplayNameChanged(1, 5, "CustomBuddyName");
     CHECK(store.GetSnapshot().members[1].nickname == "CustomBuddyName");
+
+    // 8b. Hardware disabled/disconnected status (CLIENT_INPUT_HARDWARE / CLIENT_OUTPUT_HARDWARE):
+    // Remote unplug -> TriState::False; self unplug updates immediately BEFORE server echo;
+    // unavailable vars remain Unknown (never falsely flagged as unplugged).
+    CHECK(store.GetSnapshot().members[0].inputHardware == TriState::True);
+    CHECK(store.GetSnapshot().members[0].outputHardware == TriState::True);
+
+    h1.serverClients[5].inputHardware  = HARDWAREINPUT_DISABLED;
+    h1.serverClients[5].outputHardware = HARDWAREOUTPUT_DISABLED;
+    clientEvents.OnUpdateClient(1, 5);
+    snap = store.GetSnapshot();
+    CHECK(snap.members[1].inputHardware == TriState::False);
+    CHECK(snap.members[1].outputHardware == TriState::False);
+
+    h1.serverClients[5].varsUnavailable = true;
+    clientEvents.OnUpdateClient(1, 5);
+    snap = store.GetSnapshot();
+    CHECK(snap.members[1].inputHardware == TriState::Unknown);
+    CHECK(snap.members[1].outputHardware == TriState::Unknown);
+    h1.serverClients[5].varsUnavailable = false;
+    h1.serverClients[5].inputHardware   = HARDWAREINPUT_ENABLED;
+    h1.serverClients[5].outputHardware  = HARDWAREOUTPUT_ENABLED;
+    clientEvents.OnUpdateClient(1, 5);
+
+    // Local self headset unplugged before server echo round-trip!
+    h1.selfInputHardware  = HARDWAREINPUT_DISABLED;
+    h1.selfOutputHardware = HARDWAREOUTPUT_DISABLED;
+    clientEvents.OnClientSelfVariableUpdate(1, CLIENT_INPUT_HARDWARE);
+    snap = store.GetSnapshot();
+    CHECK(snap.members[0].inputHardware == TriState::False);
+    CHECK(snap.members[0].outputHardware == TriState::False);
+
+    h1.selfInputHardware  = HARDWAREINPUT_ENABLED;
+    h1.selfOutputHardware = HARDWAREOUTPUT_ENABLED;
+    clientEvents.OnClientSelfVariableUpdate(1, CLIENT_OUTPUT_HARDWARE);
+    snap = store.GetSnapshot();
+    CHECK(snap.members[0].inputHardware == TriState::True);
+    CHECK(snap.members[0].outputHardware == TriState::True);
+
+    // Immediate newValue ("0"/"1") fallback for CLIENT_INPUT_HARDWARE / CLIENT_OUTPUT_HARDWARE
+    // even when getClientSelfVariableAsInt returns ERROR_parameter_invalid AND server cache is stale!
+    h1.selfHardwareSupported            = false;
+    h1.serverClients[10].inputHardware  = HARDWAREINPUT_ENABLED;  // Stale server says enabled
+    h1.serverClients[10].outputHardware = HARDWAREOUTPUT_ENABLED; // Sibling remains enabled
+    clientEvents.OnClientSelfVariableUpdate(1, CLIENT_INPUT_HARDWARE, "0");
+    snap = store.GetSnapshot();
+    CHECK(snap.members[0].inputHardware == TriState::False);
+    CHECK(snap.members[0].outputHardware == TriState::True); // Sibling NOT clobbered!
+
+    clientEvents.OnClientSelfVariableUpdate(1, CLIENT_OUTPUT_HARDWARE, "0");
+    snap = store.GetSnapshot();
+    CHECK(snap.members[0].inputHardware == TriState::False);
+    CHECK(snap.members[0].outputHardware == TriState::False);
+
+    // Rapid PTT / recording self-events BEFORE server echo must NOT revert unplugged hardware flags!
+    h1.selfRecordingSupported        = false;
+    h1.serverClients[10].isRecording = 0;
+    clientEvents.OnClientSelfVariableUpdate(1, CLIENT_IS_RECORDING, "1");
+    clientEvents.OnClientSelfVariableUpdate(1, CLIENT_INPUT_DEACTIVATED, "0");
+    snap = store.GetSnapshot();
+    CHECK(snap.members[0].inputHardware == TriState::False);
+    CHECK(snap.members[0].outputHardware == TriState::False);
+    CHECK(snap.members[0].isRecording == TriState::True);
+
+    clientEvents.OnClientSelfVariableUpdate(1, CLIENT_IS_RECORDING, "0");
+    clientEvents.OnClientSelfVariableUpdate(1, CLIENT_INPUT_HARDWARE, "1");
+    clientEvents.OnClientSelfVariableUpdate(1, CLIENT_OUTPUT_HARDWARE, "1");
+    snap = store.GetSnapshot();
+    CHECK(snap.members[0].inputHardware == TriState::True);
+    CHECK(snap.members[0].outputHardware == TriState::True);
+    CHECK(snap.members[0].isRecording == TriState::False);
+    h1.selfHardwareSupported  = true;
+    h1.selfRecordingSupported = true;
 
     // 9. Self connection health metrics:
     // Healthy initially -> Warning on packet loss -> Remote OnConnectionInfo ignored ->

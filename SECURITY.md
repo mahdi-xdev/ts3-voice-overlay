@@ -14,7 +14,8 @@
 
 | Version | TeamSpeak Plugin API | Supported |
 | --- | --- | --- |
-| `1.3.x` | API 26 (TS3 `3.6.0+`, x64) | Yes |
+| `1.4.x` | API 26 (TS3 `3.6.0+`, x64) | Yes |
+| `1.3.x` | API 26 (TS3 `3.6.0+`, x64) | Security fixes only |
 | `1.2.x` | API 26 (TS3 `3.6.0+`, x64) | Security fixes only |
 | `1.1.x` | API 26 (TS3 `3.6.0+`, x64) | Security fixes only |
 | `1.0.x` | API 26 (TS3 `3.6.0+`, x64) | Security fixes only |

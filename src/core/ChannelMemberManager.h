@@ -21,6 +21,11 @@ public:
                           TriState inputMuted,
                           TriState outputMuted,
                           TriState outputOnlyMuted);
+    bool UpdateHardwareStates(std::uint16_t clientId,
+                              TriState inputHardware,
+                              TriState outputHardware);
+    bool UpdateInputHardwareState(std::uint16_t clientId, TriState inputHardware);
+    bool UpdateOutputHardwareState(std::uint16_t clientId, TriState outputHardware);
     bool UpdateRecordingState(std::uint16_t clientId, TriState isRecording);
     bool UpdateTalkStatus(std::uint16_t clientId,
                           bool isSelf,

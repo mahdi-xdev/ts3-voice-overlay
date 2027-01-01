@@ -78,6 +78,23 @@ struct OverlayLayout {
 
 using TextWidthMeasureFn = std::function<float(std::wstring_view text, float fontSizePx, bool semiBold)>;
 
+enum class MemberIconKind : std::uint8_t {
+    None = 0,
+    Unknown,
+    MicMuted,
+    MicHardwareOff,
+    OutputMuted,
+    OutputOnlyMuted,
+    OutputHardwareOff
+};
+
+struct MemberIconPlan {
+    int            count     = 0;
+    MemberIconKind primary   = MemberIconKind::None; // statusIconRect (rightmost mute/hw icon)
+    MemberIconKind secondary = MemberIconKind::None; // secondaryIconRect (left of primary)
+};
+
+MemberIconPlan ResolveMemberIcons(const MemberState& member);
 int CountPersistentMemberIcons(const MemberState& member);
 
 OverlayLayout ComputeOverlayLayout(const OverlaySnapshot& snapshot,

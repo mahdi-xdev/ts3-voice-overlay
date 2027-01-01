@@ -258,6 +258,55 @@ void StateStore::UpdateMemberMutes(std::uint64_t handlerId,
     FireNotify(cb);
 }
 
+void StateStore::UpdateMemberHardware(std::uint64_t handlerId,
+                                      std::uint16_t clientId,
+                                      TriState inputHardware,
+                                      TriState outputHardware) {
+    NotifyCallback cb;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        auto* conn = manager_.Find(handlerId);
+        if (!conn || !conn->members.UpdateHardwareStates(clientId, inputHardware, outputHardware)) {
+            return;
+        }
+        RebuildSnapshotLocked();
+        cb = notifyCallback_;
+    }
+    FireNotify(cb);
+}
+
+void StateStore::UpdateMemberInputHardware(std::uint64_t handlerId,
+                                           std::uint16_t clientId,
+                                           TriState inputHardware) {
+    NotifyCallback cb;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        auto* conn = manager_.Find(handlerId);
+        if (!conn || !conn->members.UpdateInputHardwareState(clientId, inputHardware)) {
+            return;
+        }
+        RebuildSnapshotLocked();
+        cb = notifyCallback_;
+    }
+    FireNotify(cb);
+}
+
+void StateStore::UpdateMemberOutputHardware(std::uint64_t handlerId,
+                                            std::uint16_t clientId,
+                                            TriState outputHardware) {
+    NotifyCallback cb;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        auto* conn = manager_.Find(handlerId);
+        if (!conn || !conn->members.UpdateOutputHardwareState(clientId, outputHardware)) {
+            return;
+        }
+        RebuildSnapshotLocked();
+        cb = notifyCallback_;
+    }
+    FireNotify(cb);
+}
+
 void StateStore::UpdateMemberRecording(std::uint64_t handlerId,
                                        std::uint16_t clientId,
                                        TriState isRecording) {
@@ -393,6 +442,17 @@ std::uint64_t StateStore::GetActiveConnectionContext(std::uint16_t& outLocalClie
     }
     outLocalClientId = conn->localClientId;
     return activeId;
+}
+
+std::vector<std::pair<std::uint64_t, std::uint16_t>> StateStore::GetConnectedSelfTargets() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    std::vector<std::pair<std::uint64_t, std::uint16_t>> targets;
+    for (const auto& opt : manager_.ListConnections()) {
+        if (const auto* conn = manager_.Find(opt.handlerId); conn && conn->connected && conn->localClientId != 0) {
+            targets.emplace_back(opt.handlerId, conn->localClientId);
+        }
+    }
+    return targets;
 }
 
 OverlaySnapshot StateStore::GetSnapshot() const {

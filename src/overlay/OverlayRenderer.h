@@ -67,9 +67,33 @@ private:
     ID2D1Bitmap* GetOrLoadAvatar(const std::string& utf8Path);
     void PruneAvatarCache(const OverlaySnapshot& snapshot);
 
-    void DrawMicIcon(ID2D1RenderTarget* rt, const RectF& box, D2D1_COLOR_F color, bool muted, float scale);
-    void DrawHeadphoneIcon(ID2D1RenderTarget* rt, const RectF& box, D2D1_COLOR_F color, bool muted, bool outputOnly, float scale);
-    void DrawUnknownIcon(ID2D1RenderTarget* rt, const RectF& box, D2D1_COLOR_F color, float scale);
+    void DrawMicIcon(ID2D1RenderTarget* rt,
+                     const RectF& box,
+                     D2D1_COLOR_F color,
+                     bool muted,
+                     bool hardwareDisabled,
+                     bool withShadow,
+                     float scale);
+    void DrawHeadphoneIcon(ID2D1RenderTarget* rt,
+                           const RectF& box,
+                           D2D1_COLOR_F color,
+                           bool muted,
+                           bool outputOnly,
+                           bool hardwareDisabled,
+                           bool withShadow,
+                           float scale);
+    void DrawHardwareCrossBadge(ID2D1RenderTarget* rt, const RectF& box, float scale);
+    void DrawMemberIcon(ID2D1RenderTarget* rt,
+                        MemberIconKind kind,
+                        const RectF& box,
+                        D2D1_COLOR_F micMutedColor,
+                        D2D1_COLOR_F micHardwareColor,
+                        D2D1_COLOR_F outputMutedColor,
+                        D2D1_COLOR_F outputOnlyColor,
+                        D2D1_COLOR_F unknownColor,
+                        bool withShadow,
+                        float scale);
+    void DrawUnknownIcon(ID2D1RenderTarget* rt, const RectF& box, D2D1_COLOR_F color, bool withShadow, float scale);
     void DrawSignalAlertIcon(ID2D1RenderTarget* rt,
                              const RectF& box,
                              D2D1_COLOR_F activeColor,

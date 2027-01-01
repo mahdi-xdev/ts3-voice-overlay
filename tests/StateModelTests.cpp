@@ -261,6 +261,79 @@ int main() {
     CHECK(unknownRecLayout.rows[0].iconCount == 1);
     CHECK(unknownRecLayout.rows[0].statusIconRect.right <= unknownRecLayout.rows[0].recordingDotRect.left);
 
+    // Hardware disconnected/disabled indicator (CLIENT_INPUT_HARDWARE / CLIENT_OUTPUT_HARDWARE):
+    // Inverted SDK polarity: TriState::False (0) == no device open, TriState::True (1) == healthy!
+    MemberState hwMember{ 45, "HeadsetUser", "", 0, false, false, false,
+                          TriState::False, TriState::False, TriState::False, TriState::False };
+    CHECK(hwMember.inputHardware == TriState::Unknown);
+    CHECK(hwMember.outputHardware == TriState::Unknown);
+    CHECK(ResolveMemberIcons(hwMember).count == 0);
+
+    // Healthy open hardware + unmuted => 0 icons, 0 extra width.
+    hwMember.inputHardware  = TriState::True;
+    hwMember.outputHardware = TriState::True;
+    CHECK(ResolveMemberIcons(hwMember).count == 0);
+
+    // Mic unplugged only => 1 icon (MicHardwareOff), even if soft-mute is also set.
+    hwMember.inputHardware = TriState::False;
+    hwMember.inputMuted    = TriState::True;
+    auto hwPlan = ResolveMemberIcons(hwMember);
+    CHECK(hwPlan.count == 1);
+    CHECK(hwPlan.primary == MemberIconKind::MicHardwareOff);
+
+    // Output unplugged + mic soft-muted (mic hardware open) => OutputHardwareOff + MicMuted.
+    hwMember.inputHardware  = TriState::True;
+    hwMember.outputHardware = TriState::False;
+    hwPlan = ResolveMemberIcons(hwMember);
+    CHECK(hwPlan.count == 2);
+    CHECK(hwPlan.primary == MemberIconKind::OutputHardwareOff);
+    CHECK(hwPlan.secondary == MemberIconKind::MicMuted);
+
+    // Both unplugged + soft-muted => hardware-off overrides both soft-mutes cleanly.
+    hwMember.inputHardware  = TriState::False;
+    hwMember.outputMuted    = TriState::True;
+    hwPlan = ResolveMemberIcons(hwMember);
+    CHECK(hwPlan.count == 2);
+    CHECK(hwPlan.primary == MemberIconKind::OutputHardwareOff);
+    CHECK(hwPlan.secondary == MemberIconKind::MicHardwareOff);
+
+    // Unknown mute flags + known disabled mic hardware => shows MicHardwareOff (not Unknown).
+    MemberState hwOnly{ 46, "NoMic", "", 0, false, false, false,
+                        TriState::Unknown, TriState::Unknown, TriState::Unknown, TriState::False,
+                        TriState::False, TriState::Unknown };
+    hwPlan = ResolveMemberIcons(hwOnly);
+    CHECK(hwPlan.count == 1);
+    CHECK(hwPlan.primary == MemberIconKind::MicHardwareOff);
+
+    // StateStore hardware update notifications (no duplicate notify) + 3-slot non-overlap with recording dot.
+    store.SetConnectionEstablished(8, "HwTest", 45, 800, "Voice", { hwMember });
+    store.SetCurrentTabHandler(8);
+    const int beforeHwNotify = notifyCount;
+    store.UpdateMemberHardware(8, 45, TriState::False, TriState::False);
+    CHECK(notifyCount == beforeHwNotify); // Unchanged -> no redundant notify
+    store.UpdateMemberHardware(8, 45, TriState::True, TriState::True);
+    CHECK(notifyCount == beforeHwNotify + 1);
+    store.UpdateMemberInputHardware(8, 45, TriState::False);
+    CHECK(notifyCount == beforeHwNotify + 2);
+    CHECK(store.GetSnapshot().members[0].inputHardware == TriState::False);
+    CHECK(store.GetSnapshot().members[0].outputHardware == TriState::True);
+    store.UpdateMemberInputHardware(8, 45, TriState::False);
+    CHECK(notifyCount == beforeHwNotify + 2); // Unchanged single-axis -> 0 duplicate notify
+    store.UpdateMemberOutputHardware(8, 45, TriState::False);
+    CHECK(notifyCount == beforeHwNotify + 3);
+    CHECK(store.GetSnapshot().members[0].outputHardware == TriState::False);
+    store.UpdateMemberRecording(8, 45, TriState::True);
+    const auto hwRecLay = ComputeOverlayLayout(store.GetSnapshot(), respSettings, 96, false);
+    CHECK(hwRecLay.rows[0].iconCount == 2);
+    CHECK(hwRecLay.rows[0].isRecording);
+    CHECK(hwRecLay.rows[0].textRect.right <= hwRecLay.rows[0].secondaryIconRect.left);
+    CHECK(hwRecLay.rows[0].secondaryIconRect.right <= hwRecLay.rows[0].statusIconRect.left);
+    CHECK(hwRecLay.rows[0].statusIconRect.right <= hwRecLay.rows[0].recordingDotRect.left);
+    store.SetChannelSnapshot(8, 801, "Other", { MemberState{ 45, "HeadsetUser" } });
+    CHECK(store.GetSnapshot().members[0].inputHardware == TriState::Unknown);
+    CHECK(store.GetSnapshot().members[0].outputHardware == TriState::Unknown);
+    store.SetConnectionDisconnected(8);
+
     // Channel switch clears stale recording state.
     store.UpdateMemberRecording(4, 40, TriState::True);
     store.SetChannelSnapshot(4, 401, "Other", { MemberState{ 40, "Streamer" } });
@@ -268,9 +341,9 @@ int main() {
     store.SetConnectionDisconnected(4);
 
     // Exhaustive combinatorial layout & non-overlap matrix:
-    // All 81 (3^4) TriState combinations of (inputMuted, outputMuted, outputOnlyMuted, isRecording)
-    // across multiple DPIs, modes (normal, ultra-compact, super-compact, edit mode), extreme narrow width
-    // (widthPx=120 + avatarSizePx=48 + fontSizePt=18), and RTL/UTF-8 nicknames.
+    // All 729 (3^6) TriState combinations of (inputMuted, outputMuted, outputOnlyMuted, isRecording,
+    // inputHardware, outputHardware) across multiple DPIs, modes (normal, ultra-compact, super-compact,
+    // edit mode), extreme narrow width (widthPx=120 + avatarSizePx=48 + fontSizePt=18), and RTL/UTF-8 nicknames.
     const TriState triValues[3] = { TriState::Unknown, TriState::False, TriState::True };
     const UINT dpis[5] = { 72, 96, 120, 144, 192 };
 
@@ -299,61 +372,66 @@ int main() {
                         for (TriState outM : triValues) {
                             for (TriState outOnlyM : triValues) {
                                 for (TriState recS : triValues) {
-                                    MemberState m{ 77, testNames[ni], "", 1, true, false, false,
-                                                   inM, outM, outOnlyM, recS };
-                                    OverlaySnapshot s;
-                                    s.connected   = true;
-                                    s.inChannel   = true;
-                                    s.serverName  = "TestServer";
-                                    s.channelName = "کانال صوتی";
-                                    s.members     = { m };
+                                    for (TriState inHw : triValues) {
+                                        for (TriState outHw : triValues) {
+                                            MemberState m{ 77, testNames[ni], "", 1, true, false, false,
+                                                           inM, outM, outOnlyM, recS, inHw, outHw };
+                                            OverlaySnapshot s;
+                                            s.connected   = true;
+                                            s.inChannel   = true;
+                                            s.serverName  = "TestServer";
+                                            s.channelName = "کانال صوتی";
+                                            s.members     = { m };
 
-                                    const auto layIdle = ComputeOverlayLayout(s, cfg, dpi, isEdit);
-                                    CHECK(layIdle.width > 0.0f);
-                                    CHECK(layIdle.height > 0.0f);
-                                    CHECK(layIdle.rows.size() == 1);
+                                            const auto layIdle = ComputeOverlayLayout(s, cfg, dpi, isEdit);
+                                            CHECK(layIdle.width > 0.0f);
+                                            CHECK(layIdle.height > 0.0f);
+                                            CHECK(layIdle.rows.size() == 1);
 
-                                    const auto& row = layIdle.rows[0];
-                                    CHECK(row.rowRect.left >= 0.0f);
-                                    CHECK(row.rowRect.right <= layIdle.width + 0.01f);
-                                    CHECK(row.rowRect.bottom <= layIdle.height + 0.01f);
-                                    CHECK(row.avatarRect.left >= row.rowRect.left - 0.01f);
-                                    CHECK(row.avatarRect.right <= row.textRect.left + 0.01f);
-                                    CHECK(row.textRect.left <= row.textRect.right + 0.01f);
+                                            const auto& row = layIdle.rows[0];
+                                            CHECK(row.iconCount == ResolveMemberIcons(m).count);
+                                            CHECK(row.rowRect.left >= 0.0f);
+                                            CHECK(row.rowRect.right <= layIdle.width + 0.01f);
+                                            CHECK(row.rowRect.bottom <= layIdle.height + 0.01f);
+                                            CHECK(row.avatarRect.left >= row.rowRect.left - 0.01f);
+                                            CHECK(row.avatarRect.right <= row.textRect.left + 0.01f);
+                                            CHECK(row.textRect.left <= row.textRect.right + 0.01f);
 
-                                    float rightBound = row.rowRect.right;
-                                    if (recS == TriState::True) {
-                                        CHECK(row.isRecording);
-                                        CHECK(row.recordingDotRect.Width() >= 4.0f);
-                                        CHECK(row.recordingDotRect.right <= row.rowRect.right + 0.01f);
-                                        rightBound = row.recordingDotRect.left;
-                                    } else {
-                                        CHECK(!row.isRecording);
-                                        CHECK(row.recordingDotRect.Width() == 0.0f);
+                                            float rightBound = row.rowRect.right;
+                                            if (recS == TriState::True) {
+                                                CHECK(row.isRecording);
+                                                CHECK(row.recordingDotRect.Width() >= 4.0f);
+                                                CHECK(row.recordingDotRect.right <= row.rowRect.right + 0.01f);
+                                                rightBound = row.recordingDotRect.left;
+                                            } else {
+                                                CHECK(!row.isRecording);
+                                                CHECK(row.recordingDotRect.Width() == 0.0f);
+                                            }
+
+                                            if (row.iconCount >= 1) {
+                                                CHECK(row.statusIconRect.Width() >= 8.0f);
+                                                CHECK(row.statusIconRect.right <= rightBound + 0.01f);
+                                                rightBound = row.statusIconRect.left;
+                                            }
+                                            if (row.iconCount >= 2) {
+                                                CHECK(row.secondaryIconRect.Width() >= 8.0f);
+                                                CHECK(row.secondaryIconRect.right <= rightBound + 0.01f);
+                                                rightBound = row.secondaryIconRect.left;
+                                            }
+                                            // Strict non-overlap: textRect must never cross into any icon or recording dot!
+                                            CHECK(row.textRect.right <= rightBound + 0.01f);
+
+                                            // Zero horizontal width jitter when toggling speaking or talkingWhileDisabled!
+                                            s.members[0].isSpeaking = true;
+                                            const auto laySpeak = ComputeOverlayLayout(s, cfg, dpi, isEdit);
+                                            CHECK(laySpeak.width == layIdle.width);
+
+                                            s.members[0].isSpeaking = false;
+                                            s.members[0].talkingWhileDisabled = true;
+                                            const auto layDisabledTalk = ComputeOverlayLayout(s, cfg, dpi, isEdit);
+                                            CHECK(layDisabledTalk.width == layIdle.width);
+                                        }
                                     }
-
-                                    if (row.iconCount >= 1) {
-                                        CHECK(row.statusIconRect.Width() >= 8.0f);
-                                        CHECK(row.statusIconRect.right <= rightBound + 0.01f);
-                                        rightBound = row.statusIconRect.left;
-                                    }
-                                    if (row.iconCount >= 2) {
-                                        CHECK(row.secondaryIconRect.Width() >= 8.0f);
-                                        CHECK(row.secondaryIconRect.right <= rightBound + 0.01f);
-                                        rightBound = row.secondaryIconRect.left;
-                                    }
-                                    // Strict non-overlap: textRect must never cross into any icon or recording dot!
-                                    CHECK(row.textRect.right <= rightBound + 0.01f);
-
-                                    // Zero horizontal width jitter when toggling speaking or talkingWhileDisabled!
-                                    s.members[0].isSpeaking = true;
-                                    const auto laySpeak = ComputeOverlayLayout(s, cfg, dpi, isEdit);
-                                    CHECK(laySpeak.width == layIdle.width);
-
-                                    s.members[0].isSpeaking = false;
-                                    s.members[0].talkingWhileDisabled = true;
-                                    const auto layDisabledTalk = ComputeOverlayLayout(s, cfg, dpi, isEdit);
-                                    CHECK(layDisabledTalk.width == layIdle.width);
                                 }
                             }
                         }

@@ -313,6 +313,29 @@ PLUGINS_EXPORTDLL void ts3plugin_onClientSelfVariableUpdateEvent(uint64 serverCo
     });
 }
 
+PLUGINS_EXPORTDLL void ts3plugin_onPlaybackShutdownCompleteEvent(uint64 serverConnectionHandlerID) {
+    SafeCall("ts3plugin_onPlaybackShutdownCompleteEvent", [&]() {
+        if (auto ctx = ts3vo::plugin::AcquireContext()) {
+            std::uint16_t localClientId = 0;
+            std::uint64_t channelId     = 0;
+            if (ctx->stateStore.GetConnectionContext(serverConnectionHandlerID, localClientId, channelId) &&
+                localClientId != 0) {
+                ctx->clientEvents.OnUpdateClient(serverConnectionHandlerID, localClientId);
+            }
+        }
+    });
+}
+
+PLUGINS_EXPORTDLL void ts3plugin_onSoundDeviceListChangedEvent(const char*, int) {
+    SafeCall("ts3plugin_onSoundDeviceListChangedEvent", [&]() {
+        if (auto ctx = ts3vo::plugin::AcquireContext()) {
+            for (const auto& [handlerId, localClientId] : ctx->stateStore.GetConnectedSelfTargets()) {
+                ctx->clientEvents.OnUpdateClient(handlerId, localClientId);
+            }
+        }
+    });
+}
+
 PLUGINS_EXPORTDLL void ts3plugin_onAvatarUpdated(uint64 serverConnectionHandlerID, anyID clientID, const char* avatarPath) {
     SafeCall("ts3plugin_onAvatarUpdated", [&]() {
         if (auto ctx = ts3vo::plugin::AcquireContext()) {

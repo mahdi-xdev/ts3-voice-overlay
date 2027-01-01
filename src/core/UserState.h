@@ -54,6 +54,8 @@ struct MemberState {
     TriState      outputMuted          = TriState::Unknown; // CLIENT_OUTPUT_MUTED (implies mic muted)
     TriState      outputOnlyMuted      = TriState::Unknown; // CLIENT_OUTPUTONLY_MUTED (mic may stay active)
     TriState      isRecording          = TriState::Unknown; // CLIENT_IS_RECORDING (incoming audio recording)
+    TriState      inputHardware        = TriState::Unknown; // CLIENT_INPUT_HARDWARE (0 = no capture device open)
+    TriState      outputHardware       = TriState::Unknown; // CLIENT_OUTPUT_HARDWARE (0 = no playback device open)
 };
 
 struct ConnectionOption {

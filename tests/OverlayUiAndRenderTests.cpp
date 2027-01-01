@@ -98,6 +98,78 @@ bool HasOrangeCriticalPixelInRect(const std::uint32_t* pixels, int width, int he
     return false;
 }
 
+bool HasSlateHardwarePixelInRect(const std::uint32_t* pixels, int width, int height, const ts3vo::RectF& rect) {
+    const int x0 = (std::max)(0, static_cast<int>(std::floor(rect.left)));
+    const int y0 = (std::max)(0, static_cast<int>(std::floor(rect.top)));
+    const int x1 = (std::min)(width - 1, static_cast<int>(std::ceil(rect.right)));
+    const int y1 = (std::min)(height - 1, static_cast<int>(std::ceil(rect.bottom)));
+    for (int y = y0; y <= y1; ++y) {
+        for (int x = x0; x <= x1; ++x) {
+            const auto px = ReadPixel(pixels, width, height, x, y);
+            // #94A3B8 cool slate body (distinct from red/orange/amber mute icons)
+            if (px.a >= 180 && px.b > px.r + 12 && px.r >= 100 && px.r <= 175 && px.g >= 115 && px.g <= 190 && px.b >= 135) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+bool HasCrossBadgePixelInBottomRight(const std::uint32_t* pixels, int width, int height, const ts3vo::RectF& rect) {
+    const float midX = (rect.left + rect.right) * 0.5f;
+    const float midY = (rect.top + rect.bottom) * 0.5f;
+    const int x0 = (std::max)(0, static_cast<int>(std::floor(midX)));
+    const int y0 = (std::max)(0, static_cast<int>(std::floor(midY)));
+    const int x1 = (std::min)(width - 1, static_cast<int>(std::ceil(rect.right)));
+    const int y1 = (std::min)(height - 1, static_cast<int>(std::ceil(rect.bottom)));
+    for (int y = y0; y <= y1; ++y) {
+        for (int x = x0; x <= x1; ++x) {
+            const auto px = ReadPixel(pixels, width, height, x, y);
+            // #E2E8F0 crisp light steel-white 'X'
+            if (px.a >= 220 && px.r >= 195 && px.g >= 200 && px.b >= 210) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+bool HasCrossBadgePixelInRect(const std::uint32_t* pixels, int width, int height, const ts3vo::RectF& rect) {
+    if (rect.right <= rect.left || rect.bottom <= rect.top) {
+        return false;
+    }
+    const int x0 = (std::max)(0, static_cast<int>(std::ceil(rect.left)));
+    const int y0 = (std::max)(0, static_cast<int>(std::ceil(rect.top)));
+    const int x1 = (std::min)(width - 1, static_cast<int>(std::floor(rect.right)));
+    const int y1 = (std::min)(height - 1, static_cast<int>(std::floor(rect.bottom)));
+    for (int y = y0; y <= y1; ++y) {
+        for (int x = x0; x <= x1; ++x) {
+            const auto px = ReadPixel(pixels, width, height, x, y);
+            if (px.a >= 220 && px.r >= 195 && px.g >= 200 && px.b >= 210) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+bool HasTalkingDisabledAmberPixelInRect(const std::uint32_t* pixels, int width, int height, const ts3vo::RectF& rect) {
+    const int x0 = (std::max)(0, static_cast<int>(std::floor(rect.left)));
+    const int y0 = (std::max)(0, static_cast<int>(std::floor(rect.top)));
+    const int x1 = (std::min)(width - 1, static_cast<int>(std::ceil(rect.right)));
+    const int y1 = (std::min)(height - 1, static_cast<int>(std::ceil(rect.bottom)));
+    for (int y = y0; y <= y1; ++y) {
+        for (int x = x0; x <= x1; ++x) {
+            const auto px = ReadPixel(pixels, width, height, x, y);
+            // #FBBF24 => R~251, G~191, B~36
+            if (px.a >= 200 && px.r >= 210 && px.g >= 165 && px.g <= 215 && px.b <= 75) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 // Writes a tiny valid 4x4 24-bit BMP image to exercise real WIC avatar decoding & caching.
 void WriteTinyBmp(const std::filesystem::path& path) {
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
@@ -298,6 +370,75 @@ void TestDirect2DPixelRendering() {
     const OverlayLayout bigSuperCritLayout = ComputeOverlayLayout(snap, bigSuperCfg, 144, false, false, measureFn);
     CHECK(renderer.Render(hwnd, snap, bigSuperCritLayout, bigSuperCfg, 40, 40, false, 0.0f, 0));
 
+    // 6. Hardware-disabled icons (CLIENT_INPUT_HARDWARE == 0, CLIENT_OUTPUT_HARDWARE == 0):
+    // Slate-gray (#94A3B8) body + crisp #E2E8F0 corner 'X' badge, with ZERO red/orange soft-mute confusion,
+    // sitting cleanly alongside the red recording dot in both Normal and Super-Compact modes.
+    OverlaySnapshot hwSnap;
+    hwSnap.connected = true;
+    hwSnap.inChannel = true;
+    hwSnap.members   = {
+        MemberState{ 50, "UnpluggedUser", "", 1, true, false, false,
+                     TriState::True, TriState::True, TriState::False, TriState::True,
+                     TriState::False, TriState::False }
+    };
+    const OverlayLayout hwNormLay = ComputeOverlayLayout(hwSnap, normalCfg, 96, false, false, measureFn);
+    CHECK(hwNormLay.rows[0].iconCount == 2);
+    CHECK(hwNormLay.rows[0].isRecording);
+    CHECK(renderer.Render(hwnd, hwSnap, hwNormLay, normalCfg, 40, 40, false, 0.0f, 0));
+    pixels = renderer.GetSurfacePixels(surfW, surfH);
+    CHECK(HasSlateHardwarePixelInRect(pixels, surfW, surfH, hwNormLay.rows[0].statusIconRect));
+    CHECK(HasCrossBadgePixelInBottomRight(pixels, surfW, surfH, hwNormLay.rows[0].statusIconRect));
+    CHECK(!HasVividRedPixelInRect(pixels, surfW, surfH, hwNormLay.rows[0].statusIconRect));
+    CHECK(!HasOrangeCriticalPixelInRect(pixels, surfW, surfH, hwNormLay.rows[0].statusIconRect));
+    CHECK(HasSlateHardwarePixelInRect(pixels, surfW, surfH, hwNormLay.rows[0].secondaryIconRect));
+    CHECK(HasCrossBadgePixelInBottomRight(pixels, surfW, surfH, hwNormLay.rows[0].secondaryIconRect));
+    CHECK(!HasVividRedPixelInRect(pixels, surfW, surfH, hwNormLay.rows[0].secondaryIconRect));
+    CHECK(HasVividRedPixelInRect(pixels, surfW, surfH, hwNormLay.rows[0].recordingDotRect));
+
+    const OverlayLayout hwSuperLay = ComputeOverlayLayout(hwSnap, superCfg, 96, false, false, measureFn);
+    CHECK(renderer.Render(hwnd, hwSnap, hwSuperLay, superCfg, 40, 40, false, 0.0f, 0));
+    pixels = renderer.GetSurfacePixels(surfW, surfH);
+    CHECK(ReadPixel(pixels, surfW, surfH, 1, 1).a == 0);
+    CHECK(HasSlateHardwarePixelInRect(pixels, surfW, surfH, hwSuperLay.rows[0].statusIconRect));
+    CHECK(HasCrossBadgePixelInBottomRight(pixels, surfW, surfH, hwSuperLay.rows[0].statusIconRect));
+    CHECK(HasSlateHardwarePixelInRect(pixels, surfW, surfH, hwSuperLay.rows[0].secondaryIconRect));
+    CHECK(HasCrossBadgePixelInBottomRight(pixels, surfW, surfH, hwSuperLay.rows[0].secondaryIconRect));
+    CHECK(HasVividRedPixelInRect(pixels, surfW, surfH, hwSuperLay.rows[0].recordingDotRect));
+
+    // Verify strict box containment in 11px Super-Compact icons: zero 'X' badge bleed into inter-icon gap!
+    const RectF interIconGap{
+        hwSuperLay.rows[0].secondaryIconRect.right + 0.6f,
+        hwSuperLay.rows[0].rowRect.top,
+        hwSuperLay.rows[0].statusIconRect.left - 0.6f,
+        hwSuperLay.rows[0].rowRect.bottom
+    };
+    CHECK(!HasCrossBadgePixelInRect(pixels, surfW, surfH, interIconGap));
+
+    // 7. Local PTT attempt while mic hardware is unplugged (talkingWhileDisabled == true):
+    // MicHardwareOff (secondaryIconRect) lights in amber (#FBBF24) WITH the hardware 'X' badge,
+    // while OutputHardwareOff (statusIconRect) stays cool slate (#94A3B8)!
+    hwSnap.members[0].talkingWhileDisabled = true;
+    CHECK(renderer.Render(hwnd, hwSnap, hwNormLay, normalCfg, 40, 40, false, 0.0f, 0));
+    pixels = renderer.GetSurfacePixels(surfW, surfH);
+    CHECK(HasTalkingDisabledAmberPixelInRect(pixels, surfW, surfH, hwNormLay.rows[0].secondaryIconRect));
+    CHECK(HasCrossBadgePixelInBottomRight(pixels, surfW, surfH, hwNormLay.rows[0].secondaryIconRect));
+    CHECK(HasSlateHardwarePixelInRect(pixels, surfW, surfH, hwNormLay.rows[0].statusIconRect));
+    CHECK(HasCrossBadgePixelInBottomRight(pixels, surfW, surfH, hwNormLay.rows[0].statusIconRect));
+
+    // 8. Unknown icon in Super-Compact mode renders cleanly with dark backdrop shadow and transparent corner.
+    OverlaySnapshot unkSnap;
+    unkSnap.connected = true;
+    unkSnap.inChannel = true;
+    unkSnap.members   = { MemberState{ 60, "UnknownPeer" } };
+    const OverlayLayout unkSuperLay = ComputeOverlayLayout(unkSnap, superCfg, 96, false, false, measureFn);
+    CHECK(unkSuperLay.rows[0].iconCount == 1);
+    CHECK(renderer.Render(hwnd, unkSnap, unkSuperLay, superCfg, 40, 40, false, 0.0f, 0));
+    pixels = renderer.GetSurfacePixels(surfW, surfH);
+    CHECK(ReadPixel(pixels, surfW, surfH, 1, 1).a == 0);
+    const int ucx = static_cast<int>((unkSuperLay.rows[0].statusIconRect.left + unkSuperLay.rows[0].statusIconRect.right) * 0.5f);
+    const int ucy = static_cast<int>((unkSuperLay.rows[0].statusIconRect.top + unkSuperLay.rows[0].statusIconRect.bottom) * 0.5f);
+    CHECK(ReadPixel(pixels, surfW, surfH, ucx, ucy).a >= 140);
+
     renderer.Shutdown();
     DestroyWindow(hwnd);
     UnregisterClassW(L"TS3VORenderPixelTestLayeredWnd", hInst);
@@ -325,7 +466,7 @@ void TestSettingsWindowAllTabsNoClippingOrOverlap() {
     };
     cb.onQueryDiagnostics = []() {
         DiagnosticsInfo d;
-        d.pluginVersion    = "1.3.1";
+        d.pluginVersion    = "1.4.0";
         d.clientLibVersion = "3.6.2";
         d.connectionHealth = "Warning (Loss 3.2%, Ping 145 ms)";
         d.hotkeyStatus     = "OK";

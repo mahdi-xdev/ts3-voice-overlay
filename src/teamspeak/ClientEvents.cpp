@@ -82,12 +82,15 @@ void ClientEvents::OnUpdateClient(std::uint64_t handlerId, anyID clientId) {
         state_.UpdateMemberNickname(handlerId, clientId, nickname);
     }
 
-    // Query documented public mute and recording properties; unavailable values remain TriState::Unknown.
+    // Query documented public mute, hardware, and recording properties; unavailable values remain TriState::Unknown.
     const TriState inMuted   = api_.GetClientIntTriState(handlerId, clientId, isSelf, CLIENT_INPUT_MUTED);
     const TriState outMuted  = api_.GetClientIntTriState(handlerId, clientId, isSelf, CLIENT_OUTPUT_MUTED);
     const TriState outOnly   = api_.GetClientIntTriState(handlerId, clientId, isSelf, CLIENT_OUTPUTONLY_MUTED);
+    const TriState inHw      = api_.GetClientIntTriState(handlerId, clientId, isSelf, CLIENT_INPUT_HARDWARE);
+    const TriState outHw     = api_.GetClientIntTriState(handlerId, clientId, isSelf, CLIENT_OUTPUT_HARDWARE);
     const TriState recording = api_.GetClientIntTriState(handlerId, clientId, isSelf, CLIENT_IS_RECORDING);
     state_.UpdateMemberMutes(handlerId, clientId, inMuted, outMuted, outOnly);
+    state_.UpdateMemberHardware(handlerId, clientId, inHw, outHw);
     state_.UpdateMemberRecording(handlerId, clientId, recording);
 }
 
@@ -97,6 +100,8 @@ void ClientEvents::OnClientSelfVariableUpdate(std::uint64_t handlerId, int flag,
         case CLIENT_INPUT_MUTED:
         case CLIENT_OUTPUT_MUTED:
         case CLIENT_OUTPUTONLY_MUTED:
+        case CLIENT_INPUT_HARDWARE:
+        case CLIENT_OUTPUT_HARDWARE:
         case CLIENT_INPUT_DEACTIVATED:
         case CLIENT_FLAG_TALKING:
         case CLIENT_IS_RECORDING:
@@ -118,15 +123,46 @@ void ClientEvents::OnClientSelfVariableUpdate(std::uint64_t handlerId, int flag,
         return;
     }
 
-    OnUpdateClient(handlerId, localClientId);
+    const std::string nickname = api_.GetClientNickname(handlerId, localClientId, true);
+    if (!nickname.empty()) {
+        state_.UpdateMemberNickname(handlerId, localClientId, nickname);
+    }
 
-    // If the SDK delivered an immediate newValue for CLIENT_IS_RECORDING before the server echoed
-    // back to the visible client cache, apply it directly so the privacy dot reacts with zero lag.
-    if (flag == CLIENT_IS_RECORDING && newValue) {
-        if (newValue[0] == '1' && newValue[1] == '\0') {
-            state_.UpdateMemberRecording(handlerId, localClientId, TriState::True);
-        } else if (newValue[0] == '0' && newValue[1] == '\0') {
-            state_.UpdateMemberRecording(handlerId, localClientId, TriState::False);
+    // Query authoritative local self-variables ONLY here (never fall back to the stale pre-round-trip
+    // server cache during a local self-variable callback, otherwise a subsequent self event before the
+    // server echo arrives would revert an earlier immediate newValue update on a sibling flag).
+    const TriState inMuted  = api_.GetSelfIntTriState(handlerId, CLIENT_INPUT_MUTED);
+    const TriState outMuted = api_.GetSelfIntTriState(handlerId, CLIENT_OUTPUT_MUTED);
+    const TriState outOnly  = api_.GetSelfIntTriState(handlerId, CLIENT_OUTPUTONLY_MUTED);
+    if (inMuted != TriState::Unknown && outMuted != TriState::Unknown && outOnly != TriState::Unknown) {
+        state_.UpdateMemberMutes(handlerId, localClientId, inMuted, outMuted, outOnly);
+    }
+
+    const TriState inHw = api_.GetSelfIntTriState(handlerId, CLIENT_INPUT_HARDWARE);
+    if (inHw != TriState::Unknown) {
+        state_.UpdateMemberInputHardware(handlerId, localClientId, inHw);
+    }
+
+    const TriState outHw = api_.GetSelfIntTriState(handlerId, CLIENT_OUTPUT_HARDWARE);
+    if (outHw != TriState::Unknown) {
+        state_.UpdateMemberOutputHardware(handlerId, localClientId, outHw);
+    }
+
+    const TriState recording = api_.GetSelfIntTriState(handlerId, CLIENT_IS_RECORDING);
+    if (recording != TriState::Unknown) {
+        state_.UpdateMemberRecording(handlerId, localClientId, recording);
+    }
+
+    // If the SDK delivered an immediate "0"/"1" newValue before internal/server caches catch up,
+    // apply it directly so recording & unplugged-hardware indicators react with zero lag.
+    if (newValue && (newValue[0] == '0' || newValue[0] == '1') && newValue[1] == '\0') {
+        const TriState immediate = (newValue[0] == '1') ? TriState::True : TriState::False;
+        if (flag == CLIENT_IS_RECORDING) {
+            state_.UpdateMemberRecording(handlerId, localClientId, immediate);
+        } else if (flag == CLIENT_INPUT_HARDWARE) {
+            state_.UpdateMemberInputHardware(handlerId, localClientId, immediate);
+        } else if (flag == CLIENT_OUTPUT_HARDWARE) {
+            state_.UpdateMemberOutputHardware(handlerId, localClientId, immediate);
         }
     }
 }

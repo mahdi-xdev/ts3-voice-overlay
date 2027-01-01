@@ -7,6 +7,7 @@
 #include <functional>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace ts3vo {
@@ -44,6 +45,16 @@ public:
                            TriState inputMuted,
                            TriState outputMuted,
                            TriState outputOnlyMuted);
+    void UpdateMemberHardware(std::uint64_t handlerId,
+                              std::uint16_t clientId,
+                              TriState inputHardware,
+                              TriState outputHardware);
+    void UpdateMemberInputHardware(std::uint64_t handlerId,
+                                   std::uint16_t clientId,
+                                   TriState inputHardware);
+    void UpdateMemberOutputHardware(std::uint64_t handlerId,
+                                    std::uint16_t clientId,
+                                    TriState outputHardware);
     void UpdateMemberRecording(std::uint64_t handlerId,
                                std::uint16_t clientId,
                                TriState isRecording);
@@ -66,6 +77,7 @@ public:
                               std::uint16_t& outLocalClientId,
                               std::uint64_t& outChannelId) const;
     std::uint64_t GetActiveConnectionContext(std::uint16_t& outLocalClientId) const;
+    std::vector<std::pair<std::uint64_t, std::uint16_t>> GetConnectedSelfTargets() const;
     OverlaySnapshot GetSnapshot() const;
 
 private:

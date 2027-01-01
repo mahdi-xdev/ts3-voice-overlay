@@ -200,6 +200,19 @@ TriState TeamSpeakApiAdapter::GetClientIntTriState(std::uint64_t handlerId,
     return TriState::Unknown;
 }
 
+TriState TeamSpeakApiAdapter::GetSelfIntTriState(std::uint64_t handlerId, std::size_t flag) const {
+    if (!ready_ || handlerId == 0 || !funcs_.getClientSelfVariableAsInt) {
+        return TriState::Unknown;
+    }
+    int value = -1;
+    if (funcs_.getClientSelfVariableAsInt(handlerId, flag, &value) != ERROR_ok) {
+        return TriState::Unknown;
+    }
+    if (value == 0) return TriState::False;
+    if (value == 1) return TriState::True;
+    return TriState::Unknown;
+}
+
 bool TeamSpeakApiAdapter::QueryClientTalking(std::uint64_t handlerId,
                                              anyID clientId,
                                              bool isSelf,
@@ -370,6 +383,8 @@ MemberState TeamSpeakApiAdapter::BuildMemberState(std::uint64_t handlerId,
     member.outputMuted     = GetClientIntTriState(handlerId, clientId, member.isSelf, CLIENT_OUTPUT_MUTED);
     member.outputOnlyMuted = GetClientIntTriState(handlerId, clientId, member.isSelf, CLIENT_OUTPUTONLY_MUTED);
     member.isRecording     = GetClientIntTriState(handlerId, clientId, member.isSelf, CLIENT_IS_RECORDING);
+    member.inputHardware   = GetClientIntTriState(handlerId, clientId, member.isSelf, CLIENT_INPUT_HARDWARE);
+    member.outputHardware  = GetClientIntTriState(handlerId, clientId, member.isSelf, CLIENT_OUTPUT_HARDWARE);
 
     bool whileDisabled = false;
     member.isSpeaking           = QueryClientTalking(handlerId, clientId, member.isSelf, whileDisabled);

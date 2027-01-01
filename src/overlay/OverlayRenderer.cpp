@@ -480,9 +480,38 @@ void OverlayRenderer::DrawEllipsizedText(ID2D1RenderTarget* rt,
     rt->DrawTextLayout(D2D1::Point2F(rect.left, rect.top), textLayout.Get(), brush, D2D1_DRAW_TEXT_OPTIONS_CLIP);
 }
 
-void OverlayRenderer::DrawMicIcon(ID2D1RenderTarget* rt, const RectF& box, D2D1_COLOR_F color, bool muted, float scale) {
+void OverlayRenderer::DrawHardwareCrossBadge(ID2D1RenderTarget* rt, const RectF& box, float scale) {
+    const float r          = (std::min)(box.Width(), box.Height()) * 0.5f;
+    const float backStroke = (std::max)(2.0f, 2.35f * scale);
+    const float fgStroke   = (std::max)(1.1f, 1.25f * scale);
+    const float d          = (std::max)(1.45f * scale, r * 0.27f);
+    const float inset      = d + backStroke * 0.42f;
+    const float cx         = box.right - inset;
+    const float cy         = box.bottom - inset;
+
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush;
-    if (FAILED(rt->CreateSolidColorBrush(color, brush.GetAddressOf()))) {
+    if (FAILED(rt->CreateSolidColorBrush(D2D1::ColorF(0.05f, 0.06f, 0.09f, 0.96f), brush.GetAddressOf())) || !brush) {
+        return;
+    }
+
+    // Dark cutout halo behind crisp steel-white 'X', kept strictly inside box so it never bleeds into icon gaps.
+    rt->DrawLine(D2D1::Point2F(cx - d, cy - d), D2D1::Point2F(cx + d, cy + d), brush.Get(), backStroke);
+    rt->DrawLine(D2D1::Point2F(cx - d, cy + d), D2D1::Point2F(cx + d, cy - d), brush.Get(), backStroke);
+
+    brush->SetColor(RgbToColorF(0xE2E8F0u, 1.0f));
+    rt->DrawLine(D2D1::Point2F(cx - d, cy - d), D2D1::Point2F(cx + d, cy + d), brush.Get(), fgStroke);
+    rt->DrawLine(D2D1::Point2F(cx - d, cy + d), D2D1::Point2F(cx + d, cy - d), brush.Get(), fgStroke);
+}
+
+void OverlayRenderer::DrawMicIcon(ID2D1RenderTarget* rt,
+                                  const RectF& box,
+                                  D2D1_COLOR_F color,
+                                  bool muted,
+                                  bool hardwareDisabled,
+                                  bool withShadow,
+                                  float scale) {
+    Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush;
+    if (FAILED(rt->CreateSolidColorBrush(color, brush.GetAddressOf())) || !brush) {
         return;
     }
 
@@ -490,6 +519,12 @@ void OverlayRenderer::DrawMicIcon(ID2D1RenderTarget* rt, const RectF& box, D2D1_
     const float cy = (box.top + box.bottom) * 0.5f;
     const float r  = (std::min)(box.Width(), box.Height()) * 0.5f;
     const float stroke = (std::max)(1.2f, 1.4f * scale);
+
+    if (withShadow) {
+        brush->SetColor(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.62f));
+        rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), r * 0.94f, r * 0.94f), brush.Get());
+        brush->SetColor(color);
+    }
 
     // Microphone capsule
     const D2D1_ROUNDED_RECT cap = D2D1::RoundedRect(
@@ -520,7 +555,9 @@ void OverlayRenderer::DrawMicIcon(ID2D1RenderTarget* rt, const RectF& box, D2D1_
     rt->DrawLine(D2D1::Point2F(cx, cy + r * 0.40f), D2D1::Point2F(cx, cy + r * 0.72f), brush.Get(), stroke);
     rt->DrawLine(D2D1::Point2F(cx - r * 0.36f, cy + r * 0.72f), D2D1::Point2F(cx + r * 0.36f, cy + r * 0.72f), brush.Get(), stroke);
 
-    if (muted) {
+    if (hardwareDisabled) {
+        DrawHardwareCrossBadge(rt, box, scale);
+    } else if (muted) {
         rt->DrawLine(
             D2D1::Point2F(cx - r * 0.72f, cy - r * 0.72f),
             D2D1::Point2F(cx + r * 0.72f, cy + r * 0.72f),
@@ -528,9 +565,16 @@ void OverlayRenderer::DrawMicIcon(ID2D1RenderTarget* rt, const RectF& box, D2D1_
     }
 }
 
-void OverlayRenderer::DrawHeadphoneIcon(ID2D1RenderTarget* rt, const RectF& box, D2D1_COLOR_F color, bool muted, bool outputOnly, float scale) {
+void OverlayRenderer::DrawHeadphoneIcon(ID2D1RenderTarget* rt,
+                                        const RectF& box,
+                                        D2D1_COLOR_F color,
+                                        bool muted,
+                                        bool outputOnly,
+                                        bool hardwareDisabled,
+                                        bool withShadow,
+                                        float scale) {
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush;
-    if (FAILED(rt->CreateSolidColorBrush(color, brush.GetAddressOf()))) {
+    if (FAILED(rt->CreateSolidColorBrush(color, brush.GetAddressOf())) || !brush) {
         return;
     }
 
@@ -538,6 +582,12 @@ void OverlayRenderer::DrawHeadphoneIcon(ID2D1RenderTarget* rt, const RectF& box,
     const float cy = (box.top + box.bottom) * 0.5f;
     const float r  = (std::min)(box.Width(), box.Height()) * 0.5f;
     const float stroke = (std::max)(1.2f, 1.4f * scale);
+
+    if (withShadow) {
+        brush->SetColor(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.62f));
+        rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), r * 0.94f, r * 0.94f), brush.Get());
+        brush->SetColor(color);
+    }
 
     // Headband arc
     Microsoft::WRL::ComPtr<ID2D1PathGeometry> band;
@@ -566,7 +616,9 @@ void OverlayRenderer::DrawHeadphoneIcon(ID2D1RenderTarget* rt, const RectF& box,
         D2D1::RoundedRect(D2D1::RectF(cx + r * 0.40f, cy + r * 0.04f, cx + r * 0.74f, cy + r * 0.64f), r * 0.14f, r * 0.14f),
         brush.Get());
 
-    if (muted) {
+    if (hardwareDisabled) {
+        DrawHardwareCrossBadge(rt, box, scale);
+    } else if (muted) {
         if (outputOnly) {
             // Subtle half-cross in upper-right to distinguish output-only mute visually.
             rt->DrawLine(
@@ -587,14 +639,59 @@ void OverlayRenderer::DrawHeadphoneIcon(ID2D1RenderTarget* rt, const RectF& box,
     }
 }
 
-void OverlayRenderer::DrawUnknownIcon(ID2D1RenderTarget* rt, const RectF& box, D2D1_COLOR_F color, float scale) {
+void OverlayRenderer::DrawMemberIcon(ID2D1RenderTarget* rt,
+                                     MemberIconKind kind,
+                                     const RectF& box,
+                                     D2D1_COLOR_F micMutedColor,
+                                     D2D1_COLOR_F micHardwareColor,
+                                     D2D1_COLOR_F outputMutedColor,
+                                     D2D1_COLOR_F outputOnlyColor,
+                                     D2D1_COLOR_F unknownColor,
+                                     bool withShadow,
+                                     float scale) {
+    // Cool slate-gray body for disconnected/disabled audio hardware (#94A3B8) — unmistakably distinct
+    // from soft-mute red/orange/amber slashes and the solid red recording dot (#EF4444).
+    const D2D1_COLOR_F hwOffColor = RgbToColorF(0x94A3B8u, 0.92f);
+
+    switch (kind) {
+        case MemberIconKind::Unknown:
+            DrawUnknownIcon(rt, box, unknownColor, withShadow, scale);
+            break;
+        case MemberIconKind::MicMuted:
+            DrawMicIcon(rt, box, micMutedColor, true, false, withShadow, scale);
+            break;
+        case MemberIconKind::MicHardwareOff:
+            DrawMicIcon(rt, box, micHardwareColor, false, true, withShadow, scale);
+            break;
+        case MemberIconKind::OutputMuted:
+            DrawHeadphoneIcon(rt, box, outputMutedColor, true, false, false, withShadow, scale);
+            break;
+        case MemberIconKind::OutputOnlyMuted:
+            DrawHeadphoneIcon(rt, box, outputOnlyColor, true, true, false, withShadow, scale);
+            break;
+        case MemberIconKind::OutputHardwareOff:
+            DrawHeadphoneIcon(rt, box, hwOffColor, false, false, true, withShadow, scale);
+            break;
+        case MemberIconKind::None:
+        default:
+            break;
+    }
+}
+
+void OverlayRenderer::DrawUnknownIcon(ID2D1RenderTarget* rt, const RectF& box, D2D1_COLOR_F color, bool withShadow, float scale) {
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush;
-    if (FAILED(rt->CreateSolidColorBrush(color, brush.GetAddressOf()))) {
+    if (FAILED(rt->CreateSolidColorBrush(color, brush.GetAddressOf())) || !brush) {
         return;
     }
-    const float cx = (box.left + box.right) * 0.5f;
-    const float cy = (box.top + box.bottom) * 0.5f;
-    const float r  = (std::min)(box.Width(), box.Height()) * 0.36f;
+    const float cx   = (box.left + box.right) * 0.5f;
+    const float cy   = (box.top + box.bottom) * 0.5f;
+    const float boxR = (std::min)(box.Width(), box.Height()) * 0.5f;
+    const float r    = boxR * 0.72f;
+    if (withShadow) {
+        brush->SetColor(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.62f));
+        rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), boxR * 0.90f, boxR * 0.90f), brush.Get());
+        brush->SetColor(color);
+    }
     rt->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), r, r), brush.Get(), (std::max)(1.0f, 1.2f * scale));
     rt->DrawLine(D2D1::Point2F(cx - r * 0.45f, cy), D2D1::Point2F(cx + r * 0.45f, cy), brush.Get(), (std::max)(1.0f, 1.2f * scale));
 }
@@ -857,7 +954,9 @@ bool OverlayRenderer::Render(HWND hwnd,
                 const bool highlightSelfDisabled = settings.speakingHighlight && member.isSelf && member.talkingWhileDisabled;
                 const bool isAnyMuted = (member.inputMuted == TriState::True ||
                                          member.outputMuted == TriState::True ||
-                                         member.outputOnlyMuted == TriState::True);
+                                         member.outputOnlyMuted == TriState::True ||
+                                         member.inputHardware == TriState::False ||
+                                         member.outputHardware == TriState::False);
 
                 // Subtle Discord-style row pill highlight when speaking (disabled in Super Compact mode)
                 if (!superCompact) {
@@ -955,26 +1054,20 @@ bool OverlayRenderer::Render(HWND hwnd,
                 }
                 DrawEllipsizedText(renderTarget_.Get(), wideNick, nameFormat_.Get(), row.textRect, brush.Get(), superCompact, s);
 
-                // Right-side icons shown ONLY for mute / deafen / unknown states (zero clutter or width jitter)
+                // Right-side icons shown ONLY for mute / deafen / hardware-off / unknown states
                 if (row.iconCount > 0) {
-                    const bool anyKnown = (member.inputMuted != TriState::Unknown ||
-                                           member.outputMuted != TriState::Unknown ||
-                                           member.outputOnlyMuted != TriState::Unknown);
-                    const D2D1_COLOR_F micColor = highlightSelfDisabled ? palette.talkingDisabled : palette.micMuted;
-                    if (!anyKnown) {
-                        DrawUnknownIcon(renderTarget_.Get(), row.statusIconRect, palette.textMuted, s);
-                    } else if (member.outputMuted == TriState::True) {
-                        DrawHeadphoneIcon(renderTarget_.Get(), row.statusIconRect, palette.outputMuted, true, false, s);
-                        if (member.inputMuted == TriState::True && row.iconCount >= 2) {
-                            DrawMicIcon(renderTarget_.Get(), row.secondaryIconRect, micColor, true, s);
-                        }
-                    } else if (member.outputOnlyMuted == TriState::True) {
-                        DrawHeadphoneIcon(renderTarget_.Get(), row.statusIconRect, palette.outputOnlyMuted, true, true, s);
-                        if (member.inputMuted == TriState::True && row.iconCount >= 2) {
-                            DrawMicIcon(renderTarget_.Get(), row.secondaryIconRect, micColor, true, s);
-                        }
-                    } else if (member.inputMuted == TriState::True) {
-                        DrawMicIcon(renderTarget_.Get(), row.statusIconRect, micColor, true, s);
+                    const MemberIconPlan iconPlan = ResolveMemberIcons(member);
+                    const D2D1_COLOR_F micColor   = highlightSelfDisabled ? palette.talkingDisabled : palette.micMuted;
+                    const D2D1_COLOR_F micHwColor = highlightSelfDisabled ? palette.talkingDisabled : RgbToColorF(0x94A3B8u, 0.92f);
+                    if (iconPlan.count >= 1) {
+                        DrawMemberIcon(renderTarget_.Get(), iconPlan.primary, row.statusIconRect,
+                                       micColor, micHwColor, palette.outputMuted, palette.outputOnlyMuted, palette.textMuted,
+                                       superCompact, s);
+                    }
+                    if (iconPlan.count >= 2) {
+                        DrawMemberIcon(renderTarget_.Get(), iconPlan.secondary, row.secondaryIconRect,
+                                       micColor, micHwColor, palette.outputMuted, palette.outputOnlyMuted, palette.textMuted,
+                                       superCompact, s);
                     }
                 }
 

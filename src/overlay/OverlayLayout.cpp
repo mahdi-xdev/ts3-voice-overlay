@@ -89,21 +89,53 @@ std::wstring BuildFooterText(const OverlaySnapshot& snapshot,
 
 } // namespace
 
-int CountPersistentMemberIcons(const MemberState& m) {
+MemberIconPlan ResolveMemberIcons(const MemberState& m) {
+    MemberIconPlan plan;
     const bool anyKnown = (m.inputMuted != TriState::Unknown ||
                            m.outputMuted != TriState::Unknown ||
-                           m.outputOnlyMuted != TriState::Unknown);
+                           m.outputOnlyMuted != TriState::Unknown ||
+                           m.inputHardware != TriState::Unknown ||
+                           m.outputHardware != TriState::Unknown);
     if (!anyKnown) {
-        return 1;
+        plan.count   = 1;
+        plan.primary = MemberIconKind::Unknown;
+        return plan;
     }
-    if (m.outputMuted == TriState::True || m.outputOnlyMuted == TriState::True) {
-        return (m.inputMuted == TriState::True) ? 2 : 1;
+
+    // Hardware-off (CLIENT_*_HARDWARE == 0 == TriState::False) takes priority over soft mute.
+    MemberIconKind outKind = MemberIconKind::None;
+    if (m.outputHardware == TriState::False) {
+        outKind = MemberIconKind::OutputHardwareOff;
+    } else if (m.outputMuted == TriState::True) {
+        outKind = MemberIconKind::OutputMuted;
+    } else if (m.outputOnlyMuted == TriState::True) {
+        outKind = MemberIconKind::OutputOnlyMuted;
     }
-    if (m.inputMuted == TriState::True) {
-        return 1;
+
+    MemberIconKind inKind = MemberIconKind::None;
+    if (m.inputHardware == TriState::False) {
+        inKind = MemberIconKind::MicHardwareOff;
+    } else if (m.inputMuted == TriState::True) {
+        inKind = MemberIconKind::MicMuted;
     }
-    // Unmuted / normal speaking members display no right-side icon (avoids speaking width jitter).
-    return 0;
+
+    if (outKind != MemberIconKind::None && inKind != MemberIconKind::None) {
+        plan.count     = 2;
+        plan.primary   = outKind;
+        plan.secondary = inKind;
+    } else if (outKind != MemberIconKind::None) {
+        plan.count   = 1;
+        plan.primary = outKind;
+    } else if (inKind != MemberIconKind::None) {
+        plan.count   = 1;
+        plan.primary = inKind;
+    }
+    // Unmuted users with open hardware display no right-side icon (zero width jitter).
+    return plan;
+}
+
+int CountPersistentMemberIcons(const MemberState& m) {
+    return ResolveMemberIcons(m).count;
 }
 
 OverlayLayout ComputeOverlayLayout(const OverlaySnapshot& snapshot,

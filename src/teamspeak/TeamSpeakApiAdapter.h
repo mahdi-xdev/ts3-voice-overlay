@@ -32,6 +32,7 @@ public:
 
     std::string GetClientNickname(std::uint64_t handlerId, anyID clientId, bool isSelf = false) const;
     TriState GetClientIntTriState(std::uint64_t handlerId, anyID clientId, bool isSelf, std::size_t flag) const;
+    TriState GetSelfIntTriState(std::uint64_t handlerId, std::size_t flag) const;
     bool QueryClientTalking(std::uint64_t handlerId, anyID clientId, bool isSelf, bool& outTalkingWhileDisabled) const;
     std::string GetAvatarCachePath(std::uint64_t handlerId, anyID clientId) const;
 

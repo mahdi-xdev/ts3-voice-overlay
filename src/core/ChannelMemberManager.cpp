@@ -74,6 +74,40 @@ bool ChannelMemberManager::UpdateMuteStates(std::uint16_t clientId,
     return true;
 }
 
+bool ChannelMemberManager::UpdateHardwareStates(std::uint16_t clientId,
+                                                TriState inputHardware,
+                                                TriState outputHardware) {
+    auto it = members_.find(clientId);
+    if (it == members_.end()) {
+        return false;
+    }
+    MemberState& m = it->second;
+    if (m.inputHardware == inputHardware && m.outputHardware == outputHardware) {
+        return false;
+    }
+    m.inputHardware  = inputHardware;
+    m.outputHardware = outputHardware;
+    return true;
+}
+
+bool ChannelMemberManager::UpdateInputHardwareState(std::uint16_t clientId, TriState inputHardware) {
+    auto it = members_.find(clientId);
+    if (it == members_.end() || it->second.inputHardware == inputHardware) {
+        return false;
+    }
+    it->second.inputHardware = inputHardware;
+    return true;
+}
+
+bool ChannelMemberManager::UpdateOutputHardwareState(std::uint16_t clientId, TriState outputHardware) {
+    auto it = members_.find(clientId);
+    if (it == members_.end() || it->second.outputHardware == outputHardware) {
+        return false;
+    }
+    it->second.outputHardware = outputHardware;
+    return true;
+}
+
 bool ChannelMemberManager::UpdateRecordingState(std::uint16_t clientId, TriState isRecording) {
     auto it = members_.find(clientId);
     if (it == members_.end() || it->second.isRecording == isRecording) {
